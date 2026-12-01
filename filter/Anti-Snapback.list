@@ -1,0 +1,5 @@
+# Reloc Anti-Snapback (Safe Subset - preserves Apple Maps)
+
+# Quantumult X:
+{#虚拟定位#} host, gs-loc.apple.com, reject
+{#虚拟定位#} host, gs-loc-cn.apple.com, reject
