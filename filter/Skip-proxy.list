@@ -12,5 +12,5 @@ HOST, id6.me, DIRECT
 HOST, msmp.abchina.com.cn, REJECT
 
 [mitm]
-hostname = -testflight.apple.com
+; hostname = -testflight.apple.com
 # 不可MitM也不应该被打断连接的域名
