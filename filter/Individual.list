@@ -32,54 +32,6 @@
 {#CF优选直连#}host-suffix, hidns.VIP, direct
 {#CF优选直连#}host-suffix, ns.psb.kdns.fr, direct
 
-; 拦截
-
-{#防止Telegram转圈#}IP-CIDR,95.161.76.100/31,REJECT
-
-{#证书屏蔽验证#} DOMAIN,ocsp.apple.com,REJECT
-{#证书屏蔽验证#} DOMAIN,ocsp2.apple.com,REJECT
-{#证书屏蔽验证#} DOMAIN,valid.apple.com,REJECT
-{#证书屏蔽验证#} DOMAIN,ppq.apple.com,REJECT
-{#证书屏蔽验证#} DOMAIN,ppq-ext.v.aaplimg.com,REJECT
-{#证书屏蔽验证#} DOMAIN,crl.apple.com,REJECT
-{#证书屏蔽验证#} DOMAIN,certs.apple.com,REJECT
-{#证书屏蔽验证#} DOMAIN,ocsp.digicert.com,REJECT
-{#证书屏蔽验证#} DOMAIN,ocsp.digicert.cn,REJECT
-{#证书屏蔽验证#} DOMAIN,crl3.digicert.com,REJECT
-{#证书屏蔽验证#} DOMAIN,crl4.digicert.com,REJECT
-{#证书屏蔽验证#} DOMAIN,ocsp.entrust.net,REJECT
-{#证书屏蔽验证#} DOMAIN,crl.entrust.net,REJECT
-{#证书屏蔽验证#} DOMAIN,ocsp.sectigo.com,REJECT
-{#证书屏蔽验证#} DOMAIN,crl.sectigo.com,REJECT
-{#证书屏蔽验证#} DOMAIN,ocsp.usertrust.com,REJECT
-{#证书屏蔽验证#} DOMAIN,crl.usertrust.com,REJECT
-
-; hostname = ocsp.apple.com, ocsp2.apple.com, valid.apple.com
-
-{#银行跳过代理检测#}HOST, www.baidu.com, DIRECT
-{#银行跳过代理检测#}HOST, yunbusiness.ccb.com, DIRECT
-{#银行跳过代理检测#}HOST, wxh.wo.cn, DIRECT
-{#银行跳过代理检测#}HOST, gate.lagou.com, DIRECT
-{#银行跳过代理检测#}HOST, www.abchina.com.cn, DIRECT
-{#银行跳过代理检测#}HOST, www.shanbay.com, DIRECT
-{#银行跳过代理检测#}HOST, login-service.mobile-bank.psbc.com, DIRECT
-{#银行跳过代理检测#}HOST, mobile-bank.psbc.com, DIRECT
-{#银行跳过代理检测#}HOST, id6.me, DIRECT
-{#银行跳过代理检测#}HOST, msmp.abchina.com.cn, REJECT
-
-; hostname = -testflight.apple.com
-# 不可MitM也不应该被打断连接的域名
-
-
-
-
-
-
-
-
-
-
-
 
 
 
