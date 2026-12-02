@@ -1,3 +1,84 @@
+[Rule]
+
+; 涩涩
+{#黄果短剧#}host-suffix, qnlycc.cn, 规则时延优选
+{#MissAV下载#}host-suffix, surrit.com, 规则时延优选
+{#AV01下载#}host-suffix, iw01.xyz, 规则时延优选
+{#AVDB下载#}host-suffix, helvid.com, 规则时延优选
+{#糖心下载#} host-suffix, srslpoh.cn, 规则时延优选
+{#糖心下载#} host-suffix, d22i72z1otaemb.cloudfront.net, 规则时延优选
+{#INSAV下载#}host, 46e9nz.mfpt8g.com, 规则时延优选
+{#INSAV下载#}host, static.worldstatic.com, 规则时延优选
+
+; 代理
+
+{#GitHub下载#} host-suffix , release-assets.githubusercontent.com, 规则时延优选
+{#QQ音乐下载#} host-suffix, stream.qqmusic.qq.com, 规则时延优选
+{#QQ音乐下载#} host-suffix, aqqmusic.tc.qq.com, 规则时延优选
+{#QQ音乐下载#} host-suffix, amobile.music.tc.qq.com,规则时延优选
+{#App Store下载#} host-suffix, mzstatic.com, 规则时延优选
+{#App Store下载#} host-suffix, itunes.apple.com, 规则时延优选
+
+; 直连
+
+{#放行QQ音乐统计直连#}host-suffix,stat.y.qq.com,direct
+{#OpenRouterAI聚合#}host-suffix, openrouter.ai, direct
+{#豆包直连#}host,downloaddispatch.itunes.apple.com,direct
+{#网上国网#}host-suffix,sgcc.com.CN,direct
+{#人机验证#}host-suffix,challenges.cloudflare.com,direct
+{#CF优选直连#}host-suffix , ccwu.cc, direct
+{#CF优选直连#}host-suffix, 090227.xyz, direct
+{#CF优选直连#}host-suffix, ipapi.is, direct
+{#CF优选直连#}host-suffix, hidns.VIP, direct
+{#CF优选直连#}host-suffix, ns.psb.kdns.fr, direct
+
+{#证书屏蔽验证#} DOMAIN,ocsp.apple.com,REJECT
+{#证书屏蔽验证#} DOMAIN,ocsp2.apple.com,REJECT
+{#证书屏蔽验证#} DOMAIN,valid.apple.com,REJECT
+{#证书屏蔽验证#} DOMAIN,ppq.apple.com,REJECT
+{#证书屏蔽验证#} DOMAIN,ppq-ext.v.aaplimg.com,REJECT
+{#证书屏蔽验证#} DOMAIN,crl.apple.com,REJECT
+{#证书屏蔽验证#} DOMAIN,certs.apple.com,REJECT
+{#证书屏蔽验证#} DOMAIN,ocsp.digicert.com,REJECT
+{#证书屏蔽验证#} DOMAIN,ocsp.digicert.cn,REJECT
+{#证书屏蔽验证#} DOMAIN,crl3.digicert.com,REJECT
+{#证书屏蔽验证#} DOMAIN,crl4.digicert.com,REJECT
+{#证书屏蔽验证#} DOMAIN,ocsp.entrust.net,REJECT
+{#证书屏蔽验证#} DOMAIN,crl.entrust.net,REJECT
+{#证书屏蔽验证#} DOMAIN,ocsp.sectigo.com,REJECT
+{#证书屏蔽验证#} DOMAIN,crl.sectigo.com,REJECT
+{#证书屏蔽验证#} DOMAIN,ocsp.usertrust.com,REJECT
+{#证书屏蔽验证#} DOMAIN,crl.usertrust.com,REJECT
+
+; hostname = ocsp.apple.com, ocsp2.apple.com, valid.apple.com
+
+{#银行跳过代理检测#}HOST, www.baidu.com, DIRECT
+{#银行跳过代理检测#}HOST, yunbusiness.ccb.com, DIRECT
+{#银行跳过代理检测#}HOST, wxh.wo.cn, DIRECT
+{#银行跳过代理检测#}HOST, gate.lagou.com, DIRECT
+{#银行跳过代理检测#}HOST, www.abchina.com.cn, DIRECT
+{#银行跳过代理检测#}HOST, www.shanbay.com, DIRECT
+{#银行跳过代理检测#}HOST, login-service.mobile-bank.psbc.com, DIRECT
+{#银行跳过代理检测#}HOST, mobile-bank.psbc.com, DIRECT
+{#银行跳过代理检测#}HOST, id6.me, DIRECT
+{#银行跳过代理检测#}HOST, msmp.abchina.com.cn, REJECT
+
+; hostname = -testflight.apple.com
+# 不可MitM也不应该被打断连接的域名
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ; pear2 下载/订阅分发
 host-suffix, pear2.cc,日本时延优选
 ; javdb下载
