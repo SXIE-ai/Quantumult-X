@@ -14,7 +14,7 @@
 # Only blocks certificate verification
 # =========================================
 
-[Rule]
+[filter_local]
 
 # Apple OCSP
 {#证书屏蔽验证#} DOMAIN,ocsp.apple.com,REJECT
