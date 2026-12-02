@@ -32,6 +32,10 @@
 {#CF优选直连#}host-suffix, hidns.VIP, direct
 {#CF优选直连#}host-suffix, ns.psb.kdns.fr, direct
 
+; 拦截
+
+{#防止Telegram转圈#}IP-CIDR,95.161.76.100/31,REJECT
+
 {#证书屏蔽验证#} DOMAIN,ocsp.apple.com,REJECT
 {#证书屏蔽验证#} DOMAIN,ocsp2.apple.com,REJECT
 {#证书屏蔽验证#} DOMAIN,valid.apple.com,REJECT
