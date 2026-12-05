@@ -11,6 +11,13 @@
 {#INSAV下载#}host, static.worldstatic.com, 规则时延优选
 
 ; 代理
+{#红果短剧视频流#} host-suffix, qznovelvod.com, 规则时延优选
+{#红果短剧视频流#} host-suffix, manlaxycloud.com, 规则时延优选
+{#红果短剧视频流#} host-suffix, ydycdn.cn, 规则时延优选
+{#红果短剧视频流#} host-suffix, vegslb.com, 规则时延优选
+{#红果短剧视频流#} host-suffix, bdcgslb.com, 规则时延优选
+{#红果短剧视频流#} host-keyword, video-modules, 规则时延优选
+
 {#Google邮箱#} host-suffix, imap.gmail.com, 💻 Ai
 {#Google邮箱#} host-suffix, google.com, 💻 Ai
 {#Google邮箱#} host-suffix, googleapis.com, 💻 Ai
