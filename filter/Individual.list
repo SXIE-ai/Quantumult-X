@@ -11,7 +11,7 @@
 {#INSAV下载#}host, static.worldstatic.com, 规则时延优选
 
 ; 代理
-
+{#Google邮箱#} host-suffix, imap.gmail.com, 💻 Ai
 {#Google邮箱#} host-suffix, google.com, 💻 Ai
 {#Google邮箱#} host-suffix, googleapis.com, 💻 Ai
 {#Google邮箱#} host-suffix, gstatic.com, 💻 Ai
