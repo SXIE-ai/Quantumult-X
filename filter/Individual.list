@@ -12,10 +12,10 @@
 
 ; 代理
 
-{#Google邮箱#} host-suffix, google.com, 美国时延优选
-{#Google邮箱#} host-suffix, googleapis.com, 美国时延优选
-{#Google邮箱#} host-suffix, gstatic.com, 美国时延优选
-{#Google邮箱#} host-suffix, googleusercontent.com, 美国时延优选
+{#Google邮箱#} host-suffix, google.com, 💻 Ai
+{#Google邮箱#} host-suffix, googleapis.com, 💻 Ai
+{#Google邮箱#} host-suffix, gstatic.com, 💻 Ai
+{#Google邮箱#} host-suffix, googleusercontent.com, 💻 Ai
 
 {#GitHub下载#} host-suffix , release-assets.githubusercontent.com, 规则时延优选
 {#QQ音乐下载#} host-suffix, stream.qqmusic.qq.com, 规则时延优选
