@@ -33,6 +33,7 @@
 
 ; 直连
 
+{#DNSForge#} host, adguardhome.lv10.ren, direct
 {#放行QQ音乐统计直连#}host-suffix,stat.y.qq.com,direct
 {#OpenRouterAI聚合#}host-suffix, openrouter.ai, direct
 {#豆包直连#}host,downloaddispatch.itunes.apple.com,direct
