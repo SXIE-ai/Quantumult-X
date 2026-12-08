@@ -1,0 +1,50 @@
+#!name = 高德地图去广告
+#!desc = 移除开屏广告、首页推荐、搜索推荐、打车广告、地点推荐及广告，精简我的页面。
+#!date = 2026-12-4
+#!author = XIE-ai[https://github.com/SXIE-ai]
+#!icon = https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/paperclip-checkin.png
+#!loon_version = 3.5.1(983)
+#!tag = 去广告
+
+[rewrite_local]
+
+{#阿里妈妈splash屏蔽#}^https?:\/\/(m5\.amap\.com)\/ws\/valueadded\/alimama\/splash_screen\? url reject-dict
+
+{#shield更新屏蔽#}^https?:\/\/(m5\.amap\.com)\/ws\/shield\/frogserver\/aocs\/updatable\/1\? url jsonjq-response-body 'del(.data.adStatementConfig, .data.adCustomerRetainArchitecture, .data.adImEntryConfig, .data.adVenueConfig, .data.EndNaviC3AdCard, .data.infoCpcReport, .data.hotsaleConfig, .data.coupon_risk_asac, .data.commonCouponSceneLog, .data.SplashScreenControl, .data.feedback_banner, .data.TrainOrderBanner, .data.nearby_business_popup)'
+
+{#updatable.jq转换#}^https?:\/\/(m5\.amap\.com)\/ws\/shield\/frogserver\/aocs\/updatable\/1\? url script-response-body https://raw.githubusercontent.com/SXIE-ai/Loon/refs/heads/main/Tool/js/caiyun.js  (注：此处的 jq_file 需手动把 https://kelee.one/Resource/JQLang/Amap/updatable.jq 的内容 inline 进去，见下方说明)
+
+{#dsp profile屏蔽#}^https?:\/\/(m5\.amap\.com)\/ws\/shield\/dsp\/profile\/index\/nodefaasv3\? url jsonjq-response-body 'del(.data.tipData, .data.wallet) | .data.cardList |= map(select(.dataKey == \"MineNewFootprintCard\" or .dataKey == \"MineNewBEntranceCardV4\")) | (.data.cardList[] | select(.dataKey == \"MineNewBEntranceCardV4\") | .content.entranceList_1) |= map(select(.id == 7 or .id == 8 or .id == 10 or .id == 17)) | (.data.cardList[] | select(.dataKey == \"MineNewBEntranceCardV4\") | .content.entranceList_2) |= map(select(.id == 32 or .id == 4 or .id == 9 or .id == 16 or .id == 14))'
+
+{#scene recommend 删除 shadingWords#}^https?:\/\/(m5\.amap\.com)\/ws\/shield\/scene\/recommend\? url jsonjq-response-body 'if (try (.data.shadingWords.data.regions.content | type == \"array\") catch false) then .data.shadingWords.data.regions.content |= map(select(IN(\"quickLink\",\"history\",\"searchFind\"))) else . end) | (if (try (.data.shadingWords.data.modules | type == \"object\") catch false) then .data.shadingWords.data.modules |= with_entries(select(.key == \"searchFind\")) else . end)'
+
+{#sns tools list#}^https?:\/\/(sns\.amap\.com)\/ws\/opc\/tools\/list\? url jsonjq-response-body '(if (type == \"object\") and ((.data | type) == \"object\") and ((.data.category | type) == \"array\") then (.data.category[] | select(type == \"object\") | .tools | select(type == \"array\") | .[] | select(type == \"object\")) |= del(.tips) else . end) | (if (type == \"object\") and ((.data | type) == \"object\") and ((.data.category | type) == \"array\") then (.data.category[] | select(type == \"object\") | .tools | select(type == \"array\")) |= map(select(if type == \"object\" then (((.id | type) == \"string\" and .id == \"547\") or ((.id | type) == \"number\" and .id == 547)) | not else true end)) else . end)''
+
+{#ai home_qs reject#}^https?:\/\/(ai\.amap\.com)\/v1\/ai_rec\/home_qs\? url reject-dict
+
+{#info搜索屏蔽#}^https?:\/\/(info\.amap\.com)\/ws\/c3frontend\/af-search\/search\? url jsonjq-response-body 'if (try (.data.modules.quickLink.data.list | type) catch null) == \"array\" then .data.modules.quickLink.data.list |= map(if type == \"object\" and (.badge | type) == \"object\" and (.badge | has(\"text\")) then .badge.text = \"\" else . end) else . end)'
+
+{#m5-zb资源拦截#}^https?:\/\/(m5-zb\.amap\.com)\/ws\/promotion-web\/resource(\/home)?\? url reject-dict
+
+{#m5-zb活动详情 delete}^+^https?:\/\/(m5-zb\.amap\.com)\/ws\/boss\/car\/order\/content_info\? url jsonjq-response-body 'def on_path($p; $t; f): if (try (getpath($p) | type == $t) catch false) then getpath($p) |= f else . end; on_path([\"data\",\"lubanData\",\"kingToolSort\",\"dataList\"]; \"array\"; map(if type == \"object\" then (if ((try (.biz | type) catch null) == \"object\" and (.biz | has(\"kingToolIdList\"))) then (.biz.kingToolIdList |= (if type == \"array\" then map(select(IN(\"dache_toolbox_GDIntercity\",\"dache_toolbox_hitch\",\"dache_toolbox_chauffeur\",\"dache_toolbox_quality\",\"dache_toolbox_charterCar\"))) else . end)) else . end) else . end) | on_path([\"data\",\"lubanData\",\"kingToolBox\",\"dataList\"]; \"array\"; map(select(if type == \"object\" then ((try (.biz | type) catch null) == \"object\" and (try (.biz.id | IN(\"dache_toolbox_GDIntercity\",\"dache_toolbox_hitch\",\"dache_toolbox_chauffeur\",\"dache_toolbox_quality\",\"dache_toolbox_charterCar\")) catch false)) else false end)))'
+
+{#m5-zb passenger删除banner#}^https?:\/\/(m5-zb\.amap\.com)\/ws\/amap\/hitch\/passenger\/content_info\? url jsonjq-response-body 'del(data.lubanData.banner)'
+
+{#info rankingCard拦截#}^https?:\/\/(info\.amap\.com)\/ws\/info_bff\/rankingCard\? url reject-dict
+
+{#center conv raise_list}^+^https?:\/\/(center\.amap\.com)\/ws\/amc\/server\/conv\/raise_list\? url jsonjq-response-body 'def on_path($p; $t; f): if (try (getpath($p) | type == $t) catch false) then getpath($p) |= f else . end; on_path([\"data\",\"dataList\"]; \"array\"; map(select(if type == \"object\" then (has(\"categoryId\") or ((.data | type) == \"object\") and .data.id == \"M_100007\")) else false end))'
+
+{#scene recommend 再次}^+^https?:\/\/(m5\.amap\.com)\/ws\/shield\/scene\/recommend\? url jsonjq-response-body '(if (try (.data.shadingWords.data.regions.content | type == \"array\") catch false) then .data.shadingWords.data.regions.content |= map(select(IN(\"quickLink\",\"history\",\"searchFind\"))) else . end) | (if (try (.data.shadingWords.data.modules | type == \"object\") catch false) then .data.shadingWords.data.modules |= with_entries(select(.key == \"searchFind\")) else . end)'
+
+{#info搜索poi detail delete}^+^https?:\/\/(info\.amap\.com)\/ws\/shield\/search\/poi\/detail\? url jsonjq-response-body '.tip_list |= map(select(.tip.task_tag == \"common_content_general\" or .tip.task_tag == \"sp\"))'
+
+{#poi detail jq_file}^+^https?:\/\/(info\.amap\.com)\/ws\/shield\/search\/poi\/detail\? url script-response-body https://kelee.one/Resource/JQLang/Amap/search_poi_detail.jq  (注：此处的 jq_file 需手动把 https://kelee.one/Resource/JQLang/Amap/search_poi_detail.jq 的内容 inline 进去，见下方说明)
+
+{#near_recommend删除}^+^https?:\/\/(m5\.amap\.com)\/ws\/smartui\/near_recommend\? url jsonjq-response-body 'data.operation_activity'
+
+{#marketingOperationStructured拦截}^+^https?:\/\/(m5\.amap\.com)\/ws\/shield\/search_business\/process\/marketingOperationStructured\? url reject-dict
+
+
+
+[mitm]
+hostname = biz.cyapi.cn, starplucker.cyapi.cn, api.caiyunapp.com, cdn-w.caiyunapp.com, wrapper.cyapi.cn, m5.amap.com, ai.amap.com, m5-zb.amap.com, center.amap.com, sns.amap.com, info.amap.com
