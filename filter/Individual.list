@@ -33,6 +33,8 @@
 
 ; 直连
 
+{#ikuuu#} host, ikuuu.pw,direct
+{#ikuuu#} host, ikuuu.top, direct
 {#DNSForge#} host, adguardhome.lv10.ren, direct
 {#放行QQ音乐统计直连#}host-suffix,stat.y.qq.com,direct
 {#OpenRouterAI聚合#}host-suffix, openrouter.ai, direct
