@@ -3380,7 +3380,15 @@ class Widget extends DmYY {
         const curPhone = (this.settings.phone || '').trim().replace(/^(\+?86)?\s*/, '').replace(/\D/g, '');
         if (curPhone) secretSet('inputSMS.' + md5hex(curPhone), val);
       }
-      this.saveSettings();
+      try {
+        this.saveSettings();
+      } catch (e) {
+        const errAlert = new Alert();
+        errAlert.title = '保存失败';
+        errAlert.message = `值已写入内存但持久化失败：\n${e && e.message ? e.message : String(e)}\n\n（数值已临时生效，请稍后重试或重载脚本）`;
+        errAlert.addAction('知道了');
+        await errAlert.presentAlert();
+      }
     }
   };
 
@@ -3505,61 +3513,6 @@ class Widget extends DmYY {
   ]).catch((e) => { console.log(e); });
 };
 
-              try {
-                const app = new SgccProtocol.SgApp(ctx, phone, password);
-                const codeKey = await app.sendDeviceSms();
-                app.st(app.sk(SgccProtocol.K.sms), { user: app.user, codeKey, ts: Date.now(), used: '' });
-                const successAlert = new Alert();
-                successAlert.title = '短信验证码已发送';
-                successAlert.message = `验证码已成功发至手机号 ${phone.slice(0, 3)}****${phone.slice(-4)}，请查收后填入下方「新设备短信验证码」并刷新！`;
-                successAlert.addAction('确定');
-                await successAlert.presentAlert();
-              } catch (err) {
-                const errAlert = new Alert();
-                errAlert.title = '发送失败';
-                errAlert.message = `国网短信下发异常：${err.message || err}`;
-                errAlert.addAction('确定');
-                await errAlert.presentAlert();
-              }
-            }
-          },
-          {
-            url: 'https://raw.githubusercontent.com/anker1209/Scriptable/main/icon/update.png',
-            type: 'input',
-            title: '新设备短信验证码',
-            desc: '小组件提示新设备验证时填入收到的6位验证码',
-            placeholder: '6位数字验证码',
-            val: 'smsCode',
-            onClick: async () => {
-              await promptInput('短信验证码', '填入收到的6位短信验证码后点击确定并刷新', 'smsCode', '6位验证码');
-              this.reopenScript();
-            }
-          },
-        ],
-      },
-      {
-        title: '操作',
-        menu: [
-          {
-            url: 'https://raw.githubusercontent.com/anker1209/Scriptable/main/icon/reload.png',
-            title: '立即刷新数据',
-            desc: '清空本地数据缓存并立即重新连国网查询',
-            name: 'reload_now',
-            val: 'reload_now',
-            onClick: async () => {
-              try {
-                const cacheFile = this.fm.joinPath(this.cachePath, 'BillData.json');
-                if (this.fm.fileExists(cacheFile)) this.fm.remove(cacheFile);
-              } catch (_) {}
-              this.reopenScript();
-            },
-          },
-        ],
-      },
-    ]).catch((e) => {
-      console.log(e);
-    });
-  };
 
   Run() {
     if (config.runsInApp) {
