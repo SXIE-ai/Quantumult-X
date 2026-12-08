@@ -411,18 +411,15 @@ class SgApp {
       this.st(this.sk(K.sms), { ...pend, used: sms });
       return this.login(sms, pend.codeKey);
     }
-    // 未配置密码（纯短信验证码登录）：跳过无密码登录尝试，直接走短信下发流程
+    // 未配置密码（纯短信验证码登录）：不走自动发码，避免每次刷新都发短信
+    // 仅当存在「有效期内的已发码记录」时才下发提示；发码必须由用户在设置页手动点击
     if (!this.pass) {
-      if (!pendOk || Date.now() - pend.ts > 60 * 1000) {
-        try {
-          const codeKey = await this.sendDeviceSms();
-          this.st(this.sk(K.sms), { user: this.user, codeKey, ts: Date.now(), used: sms });
-          console.log(`[SGCC] 验证码已下发到手机号: ${this.user}`);
-        } catch (smsErr) {
-          throw new SgError('sms_fail', `触发短信验证码失败：${smsErr.message || '国网短信网关繁忙，请稍后重试'}`);
-        }
+      const coolDownMs = 5 * 60 * 1000; // 同一验证码 5 分钟内不重复发送
+      const recentlySent = pend && pend.user === this.user && (Date.now() - pend.ts) < coolDownMs;
+      if (recentlySent) {
+        throw new SgError('4006', `请填入发至 ${this.user.slice(0, 3)}****${this.user.slice(-4)} 的6位短信验证码（${Math.ceil((coolDownMs - (Date.now() - pend.ts)) / 1000)} 秒内有效）`);
       }
-      throw new SgError('4006', `请在小组件「账户设置」中填入发至 ${this.user.slice(0, 3)}****${this.user.slice(-4)} 的6位短信验证码并刷新！`);
+      throw new SgError('4006', '请先在「账户设置」中点击「发送短信验证码」，收到验证码后填入并刷新');
     }
     try { return await this.login(); }
     catch (e) {
