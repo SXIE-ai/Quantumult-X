@@ -411,10 +411,26 @@ class SgApp {
       this.st(this.sk(K.sms), { ...pend, used: sms });
       return this.login(sms, pend.codeKey);
     }
-    // 未配置密码（纯短信验证码登录）：不走自动发码，避免每次刷新都发短信
-    // 仅当存在「有效期内的已发码记录」时才下发提示；发码必须由用户在设置页手动点击
+    // 未配置密码（纯短信验证码登录）
     if (!this.pass) {
-      const coolDownMs = 5 * 60 * 1000; // 同一验证码 5 分钟内不重复发送
+      // ① 用户已填 6 位验证码：无论是否有 codeKey 记录，都先尝试登录
+      //    （codeKey 可能来自上一次发码、或被清理；直接用验证码试一次成本最低）
+      if (sms.length === 6) {
+        const codeKey = (pend && pend.user === this.user && Date.now() - pend.ts < 15 * 60000) ? pend.codeKey : '';
+        try {
+          const r = await this.login(sms, codeKey);
+          if (pend) this.st(this.sk(K.sms), { ...pend, used: sms });
+          return r;
+        } catch (loginErr) {
+          // 登录失败：若卡片没有发码记录，提示先发码；否则抛出真实错误
+          if (!pend || pend.user !== this.user) {
+            throw new SgError('4006', '验证码可能已失效或未发送成功，请先点「发送短信验证码」重新获取');
+          }
+          throw loginErr;
+        }
+      }
+      // ② 没填验证码：只做提示，绝不自动发短信
+      const coolDownMs = 5 * 60 * 1000;
       const recentlySent = pend && pend.user === this.user && (Date.now() - pend.ts) < coolDownMs;
       if (recentlySent) {
         throw new SgError('4006', `请填入发至 ${this.user.slice(0, 3)}****${this.user.slice(-4)} 的6位短信验证码（${Math.ceil((coolDownMs - (Date.now() - pend.ts)) / 1000)} 秒内有效）`);
