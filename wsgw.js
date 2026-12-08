@@ -411,6 +411,19 @@ class SgApp {
       this.st(this.sk(K.sms), { ...pend, used: sms });
       return this.login(sms, pend.codeKey);
     }
+    // 未配置密码（纯短信验证码登录）：跳过无密码登录尝试，直接走短信下发流程
+    if (!this.pass) {
+      if (!pendOk || Date.now() - pend.ts > 60 * 1000) {
+        try {
+          const codeKey = await this.sendDeviceSms();
+          this.st(this.sk(K.sms), { user: this.user, codeKey, ts: Date.now(), used: sms });
+          console.log(`[SGCC] 验证码已下发到手机号: ${this.user}`);
+        } catch (smsErr) {
+          throw new SgError('sms_fail', `触发短信验证码失败：${smsErr.message || '国网短信网关繁忙，请稍后重试'}`);
+        }
+      }
+      throw new SgError('4006', `请在小组件「账户设置」中填入发至 ${this.user.slice(0, 3)}****${this.user.slice(-4)} 的6位短信验证码并刷新！`);
+    }
     try { return await this.login(); }
     catch (e) {
       const codeStr = String((e && e.code) || '');
@@ -1907,8 +1920,8 @@ class Widget extends DmYY {
     // 自动清洗手机号，剔除 +86、空格、短横线
     phone = phone.replace(/^(\+?86)?\s*/, '').replace(/\D/g, '');
     const password = (this.settings.password || '').trim();
-    if (!phone || !password) {
-      throw new Error('未配置账号：请点击小组件进入「账号配置」填写国网手机号和密码');
+    if (!phone) {
+      throw new Error('未配置账号：请点击小组件进入「账号配置」填写国网手机号');
     }
 
     const self = this;
@@ -3407,24 +3420,24 @@ class Widget extends DmYY {
         {
           url: 'https://raw.githubusercontent.com/anker1209/Scriptable/main/icon/balance.png',
           type: 'input',
-          title: '登录密码',
-          desc: '网上国网 App 登录密码',
-          placeholder: '请输入密码',
+          title: '登录密码（可选）',
+          desc: '若只用短信验证码登录，可留空不填',
+          placeholder: '不使用密码登录可留空',
           val: 'password'
         },
         {
           url: 'https://raw.githubusercontent.com/anker1209/Scriptable/main/icon/login.png',
           type: 'button',
           title: '发送短信验证码',
-          desc: '填好上方手机号和密码后，点击向手机发送短信验证码',
+          desc: '填好上方手机号后点击，向该号码发送短信验证码',
           val: 'send_sms',
           onClick: async () => {
             const phone = (this.settings.phone || '').trim().replace(/^(\+?86)?\s*/, '').replace(/\D/g, '');
             const password = (this.settings.password || '').trim();
-            if (!phone || !password) {
+            if (!phone) {
               const tipAlert = new Alert();
               tipAlert.title = '提示';
-              tipAlert.message = '请先填写上方的「手机号」与「登录密码」，然后再点击发送验证码！';
+              tipAlert.message = '请先填写上方的「手机号」，然后再点击发送验证码！';
               tipAlert.addAction('知道了');
               await tipAlert.presentAlert();
               return;
