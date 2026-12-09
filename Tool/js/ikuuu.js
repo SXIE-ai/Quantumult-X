@@ -1,16 +1,29 @@
 /**
- * iKuuu 自动签到（Loon cron / generic 脚本）
+ * iKuuu 自动签到（Loon / Quantumult X 双平台）
  *
  * 作者：Yjwj205 / Minis
  * 主页：https://github.com/Yjwj205
  * 仓库：https://github.com/Yjwj205/loon-modules
  *
- * 参数（插件 [Argument] 传入的对象）：
+ * 运行环境说明
+ *   Loon：插件 [Script] 行 + [Argument] 传参，$httpClient / $persistentStore / $notification
+ *   Quantumult X：[task_local] 定时任务，参数写在 task 行末尾 argument={...}
+ *     - 存储：$prefs.valueForKey / setValueForKey
+ *     - 通知：$notify(title, subtitle, body)
+ *     - 请求：$task.fetch（不支持 timeout / insecure / node，requestNode 在 QX 下失效）
+ *     - 参数：$environment.params（JSON 字符串）
+ *   脚本内部已做运行时分支，同一份文件两边都能直接用。
+ *
+ * Quantumult X 任务行示例：
+ *   0 30 8 * * * https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/main/Tool/js/ikuuu.js, tag=iKuuu签到, enabled=true, argument={"parallel":true,"notify":true}
+ *
+ * 参数（插件 [Argument] / QX argument 传入的对象）：
  *   cookie       可选，手动填写的 Cookie；留空则用 ikuuu-cookie.js 自动抓取的值
  *   notify       可选，是否发系统通知，默认 true
- *   requestNode  可选，节点名 / 策略组名 / DIRECT；留空跟随规则
+ *   requestNode  可选，节点名 / 策略组名 / DIRECT；留空跟随规则（仅 Loon 有效）
  *   parallel     可选，true 时先读完流量页再签到（页面必然早于签到落库生成，
  *                「页面读数 + 签到赠送」的加法才有依据）；默认签到后再读，报官网口径
+ *   expireInfo   可选，通知里是否显示 CK 剩余天数，默认 true
  *
  * 流程：POST https://ikuuu.org/user/checkin → 解析 {ret, msg} → 再 GET /user 读剩余流量
  * 先读模式：先 GET /user 拿到页面读数 → 再 POST 签到 → 剩余流量 = 页面读数 + 签到赠送（≈）
@@ -33,7 +46,18 @@
   var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) " +
     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
-  var args = ($argument && typeof $argument === "object") ? $argument : {};
+  // Quantumult X：定时任务参数走 $environment.params（JSON 字符串），兼容 Loon 的 $argument
+  var args = {};
+  try {
+    if (typeof $environment !== "undefined" && $environment && $environment.params) {
+      args = (typeof $environment.params === "string")
+        ? JSON.parse($environment.params) : $environment.params;
+    } else if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
+      args = $argument;
+    }
+  } catch (e) {
+    console.log("[iKuuu] 参数解析失败（忽略，用默认值）：" + e);
+  }
   var manualCookie = (args.cookie === null || args.cookie === undefined)
     ? "" : String(args.cookie);
   var notifyEnabled = args.notify !== false;
@@ -51,9 +75,52 @@
     .replace(/[\r\n]+/g, " ")
     .trim();
 
+  // Quantumult X 用 $prefs 代替 Loon 的 $persistentStore
+  var store = {
+    read: function (key) {
+      try {
+        if (typeof $prefs !== "undefined" && $prefs && $prefs.valueForKey) {
+          return $prefs.valueForKey(key);
+        }
+        if (typeof $persistentStore !== "undefined" && $persistentStore) {
+          return $persistentStore.read(key);
+        }
+      } catch (e) {
+        console.log("[iKuuu] 读取存储失败：" + e);
+      }
+      return "";
+    },
+    write: function (value, key) {
+      try {
+        if (typeof $prefs !== "undefined" && $prefs && $prefs.setValueForKey) {
+          return $prefs.setValueForKey(value, key);
+        }
+        if (typeof $persistentStore !== "undefined" && $persistentStore) {
+          return $persistentStore.write(value, key);
+        }
+      } catch (e) {
+        console.log("[iKuuu] 写入存储失败：" + e);
+      }
+      return false;
+    }
+  };
+
+  // Quantumult X 用 $notify（Loon 是 $notification.post）
+  function notify(title, subtitle, body) {
+    try {
+      if (typeof $notify === "function") {
+        $notify(title, subtitle, body);
+      } else if (typeof $notification !== "undefined" && $notification && $notification.post) {
+        $notification.post(title, subtitle, body);
+      }
+    } catch (e) {
+      console.log("[iKuuu] 通知发送失败：" + e);
+    }
+  }
+
   var savedCookie = "";
   try {
-    savedCookie = String($persistentStore.read(COOKIE_KEY) || "").trim();
+    savedCookie = String(store.read(COOKIE_KEY) || "").trim();
   } catch (e) {
     console.log("[iKuuu] 读取本地 Cookie 失败：" + e);
   }
@@ -105,7 +172,7 @@
     var stamp = todayStamp() + "|" + ts;
     var last = "";
     try {
-      last = String($persistentStore.read(EXPIRE_WARN_KEY) || "");
+      last = String(store.read(EXPIRE_WARN_KEY) || "");
     } catch (e) {}
     if (last === stamp) {
       console.log("[iKuuu] 今天已经提醒过 Cookie 即将过期");
@@ -117,10 +184,10 @@
     }
 
     try {
-      $persistentStore.write(stamp, EXPIRE_WARN_KEY);
+      store.write(stamp, EXPIRE_WARN_KEY);
     } catch (e) {}
     try {
-      $notification.post("iKuuu Cookie 即将过期", "还剩约 " + days + " 天",
+      notify("iKuuu Cookie 即将过期", "还剩约 " + days + " 天",
         "到期时间：" + formatTs(ts) + "\n" +
         "请在 Safari 打开 https://ikuuu.org 重新登录一次；" +
         "抓取 Cookie 开着会自动覆盖旧值，关着的话把新 Cookie 填到插件参数里。");
@@ -132,10 +199,17 @@
 
   /**
    * 请求参数。
-   * insecure：Loon 对 ikuuu.org 的 MITM 会让脚本请求拿到 Loon CA 签的证书，必须跳过校验。
-   * node：可把请求固定到某个节点/策略组，用来排除线路或节点证书问题。
+   * Quantumult X 的 $task.fetch 不支持 timeout / insecure / node：
+   * 证书默认不校验、超时走全局设置、无法指定出口节点（requestNode 在 QX 下自动失效）。
+   * 保留 Loon 分支，同一份文件两边都能跑。
    */
-  function requestOptions(url, headers) {
+  function requestOptions(url, headers, method, body) {
+    if (typeof $task !== "undefined" && $task && $task.fetch) {
+      var opt = { url: url, headers: headers || {} };
+      if (method) opt.method = method;
+      if (body !== undefined && body !== null) opt.body = body;
+      return opt;
+    }
     var options = {
       url: url,
       timeout: 15000,
@@ -144,6 +218,34 @@
     };
     if (requestNode) options.node = requestNode;
     return options;
+  }
+
+  /**
+   * 统一请求出口，回调签名保持 Loon 的 (error, response, data)。
+   * Quantumult X：$task.fetch 返回 Promise（成功体在 resp.body），这里包回回调形式；
+   * Loon：直接用 $httpClient.get / post。
+   */
+  function httpRequest(method, url, headers, body, callback) {
+    if (typeof $task !== "undefined" && $task && $task.fetch) {
+      var opt = requestOptions(url, headers, method, body);
+      $task.fetch(opt).then(function (resp) {
+        callback(null, resp || {}, (resp && resp.body !== undefined) ? resp.body : "");
+      }, function (err) {
+        var msg = (err && (err.error || err.message)) ? (err.error || err.message) : String(err);
+        callback(msg, null, null);
+      });
+      return;
+    }
+    var loose = requestOptions(url, headers);
+    if (method === "POST") {
+      $httpClient.post(loose, function (error, response, data) {
+        callback(error, response, data);
+      });
+    } else {
+      $httpClient.get(loose, function (error, response, data) {
+        callback(error, response, data);
+      });
+    }
   }
 
   /**
@@ -165,7 +267,7 @@
     if (info) text += "\n" + info;
     if (notifyEnabled) {
       try {
-        $notification.post("iKuuu 签到", subtitle, text);
+        notify("iKuuu 签到", subtitle, text);
       } catch (e) {
         console.log("[iKuuu] 通知发送失败：" + e);
       }
@@ -173,7 +275,10 @@
     console.log("[iKuuu] " + subtitle + " | " + text.replace(/\n/g, " / "));
     console.log("[iKuuu] " + VERSION + " 总耗时 " + (Date.now() - T0) + "ms" +
       (parallel ? "（并行读流量）" : ""));
-    $done();
+    // Quantumult X 的定时任务脚本无需 $done()，有则调用不影响
+    try {
+      if (typeof $done === "function") $done();
+    } catch (e) {}
   }
 
   /* ---------- Base64 / UTF-8（站点页面被 base64 包在 var originBody 里） ---------- */
@@ -419,12 +524,12 @@
   function fetchTraffic(callback, attempt) {
     attempt = attempt || 1;
     var started = Date.now();
-    $httpClient.get(requestOptions(HOST + "/user", {
+    httpRequest("GET", HOST + "/user", {
       "Cookie": cookie,
       "User-Agent": UA,
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Referer": HOST + "/user"
-    }), function (error, response, data) {
+    }, null, function (error, response, data) {
       if (error && attempt < 2) {
         return setTimeout(function () {
           fetchTraffic(callback, attempt + 1);
@@ -530,14 +635,14 @@
   }
 
   function attemptCheckin(attempt, callback) {
-    $httpClient.post(requestOptions(HOST + "/user/checkin", {
+    httpRequest("POST", HOST + "/user/checkin", {
       "Cookie": cookie,
       "User-Agent": UA,
       "Accept": "application/json, text/javascript, */*; q=0.01",
       "Referer": HOST + "/user",
       "Origin": HOST,
       "X-Requested-With": "XMLHttpRequest"
-    }), function (error, response, data) {
+    }, "", function (error, response, data) {
       if (error && attempt < MAX_ATTEMPTS) {
         console.log("[iKuuu] 第 " + attempt + " 次请求失败：" + error + "，1.5 秒后重试");
         return setTimeout(function () {
