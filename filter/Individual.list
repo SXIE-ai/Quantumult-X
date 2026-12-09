@@ -33,6 +33,7 @@
 
 ; 直连
 
+{#ikuuu#} host, ikuuu.org,direct
 {#ikuuu#} host, ikuuu.pw,direct
 {#ikuuu#} host, ikuuu.top, direct
 {#DNSForge#} host, adguardhome.lv10.ren, direct
