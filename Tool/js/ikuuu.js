@@ -25,7 +25,16 @@
  *                「页面读数 + 签到赠送」的加法才有依据）；默认签到后再读，报官网口径
  *   expireInfo   可选，通知里是否显示 CK 剩余天数，默认 true
  *
- * 流程：POST https://ikuuu.org/user/checkin → 解析 {ret, msg} → 再 GET /user 读剩余流量
+ * 域名容灾：ikuuu.org → ikuuu.top → ikuuu.pw 依次尝试，第一个成功即停。
+ *   注意三个域名共用同一份 Cookie，Cookie 失效时会一起失效（fatal 直接终止，不再空转）。
+ *
+ * 日志分级（QX / Loon 日志面板直接可读）：
+ *   🟢 ok      成功        🔴 fail    失败
+ *   🟡 retry   重试/告警    🔵 info    流程
+ *   ⚪ debug   请求响应细节（含脱敏请求头、状态码、body 头部 300 字）
+ *   Cookie 在日志里一律脱敏为 `key=***`，不会明文输出。
+ *
+ * 流程：POST {域名}/user/checkin → 解析 {ret, msg} → 再 GET /user 读剩余流量
  * 先读模式：先 GET /user 拿到页面读数 → 再 POST 签到 → 剩余流量 = 页面读数 + 签到赠送（≈）
  * 日志里分段打点（签到返回 / 流量页 / 解码 / 总耗时），方便判断耗时花在哪一段。
  * 通知内容只保留：服务器 msg + 剩余流量（不加时间、不报今日已用）
@@ -36,15 +45,66 @@
   "use strict";
 
   var HOST = "https://ikuuu.org";
+  // 双域名容灾：按顺序尝试，第一个成功即停（共用同一份 Cookie，Cookie 失效时一起失效）
+  var DOMAINS = [HOST, "https://ikuuu.top", "https://ikuuu.pw"];
   var COOKIE_KEY = "ikuuu_org_cookie";
   var EXPIRE_WARN_KEY = "ikuuu_expire_warn";
   var EXPIRE_WARN_DAYS = 2;
   var MAX_ATTEMPTS = 3;
   // 版本 + 总耗时：Loon 日志只给一行结果，这个用来量「签到」和「读流量」各占多少
-  var VERSION = "2026-11-25 先读版";
+  var VERSION = "2026-12-09 详细日志版";
   var T0 = Date.now();
   var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) " +
     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+  /* ---------- 统一日志（emoji 分级，QX 日志面板可直接看） ---------- */
+
+  var LOG_ICON = { ok: "🟢", fail: "🔴", retry: "🟡", info: "🔵", debug: "⚪" };
+
+  function pad2n(n) { return n < 10 ? "0" + n : String(n); }
+
+  function stamp() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2n(d.getMonth() + 1) + "-" + pad2n(d.getDate()) +
+      " " + pad2n(d.getHours()) + ":" + pad2n(d.getMinutes()) + ":" + pad2n(d.getSeconds());
+  }
+
+  /**
+   * 统一定长日志：`[时间] 🟢 [TAG] 消息 {数据}`
+   * 数据对象会被安全序列化（避免循环引用导致整个日志报错）。
+   */
+  function log(level, tag, msg, data) {
+    var icon = LOG_ICON[level] || "⚪";
+    var line = "[" + stamp() + "] " + icon + " [" + tag + "] " + msg;
+    if (data !== undefined && data !== null) {
+      try {
+        line += " " + JSON.stringify(data);
+      } catch (e) {
+        line += " " + String(data);
+      }
+    }
+    console.log(line);
+  }
+
+  /** Cookie 脱敏：只保留键名，值一律 *** */
+  function maskCookie(str) {
+    return String(str || "").split(";").map(function (part) {
+      var p = part.trim();
+      if (!p) return "";
+      var idx = p.indexOf("=");
+      return idx > 0 ? p.slice(0, idx) + "=***" : p;
+    }).filter(Boolean).join("; ");
+  }
+
+  /** 请求头脱敏后用于日志 */
+  function maskHeaders(h) {
+    var out = {};
+    for (var k in h) {
+      if (!Object.prototype.hasOwnProperty.call(h, k)) continue;
+      out[k] = (k.toLowerCase() === "cookie") ? maskCookie(h[k]) : h[k];
+    }
+    return out;
+  }
 
   // Quantumult X：定时任务参数走 $environment.params（JSON 字符串），兼容 Loon 的 $argument
   var args = {};
@@ -56,7 +116,7 @@
       args = $argument;
     }
   } catch (e) {
-    console.log("[iKuuu] 参数解析失败（忽略，用默认值）：" + e);
+    log("debug", "参数", "解析失败（用默认值）", { error: String(e) });
   }
   var manualCookie = (args.cookie === null || args.cookie === undefined)
     ? "" : String(args.cookie);
@@ -86,7 +146,7 @@
           return $persistentStore.read(key);
         }
       } catch (e) {
-        console.log("[iKuuu] 读取存储失败：" + e);
+        log("fail", "存储", "读取失败", { error: String(e) });
       }
       return "";
     },
@@ -99,7 +159,7 @@
           return $persistentStore.write(value, key);
         }
       } catch (e) {
-        console.log("[iKuuu] 写入存储失败：" + e);
+        log("fail", "存储", "写入失败", { error: String(e) });
       }
       return false;
     }
@@ -114,7 +174,7 @@
         $notification.post(title, subtitle, body);
       }
     } catch (e) {
-      console.log("[iKuuu] 通知发送失败：" + e);
+      log("fail", "通知", "发送失败", { error: String(e) });
     }
   }
 
@@ -122,7 +182,7 @@
   try {
     savedCookie = String(store.read(COOKIE_KEY) || "").trim();
   } catch (e) {
-    console.log("[iKuuu] 读取本地 Cookie 失败：" + e);
+    log("fail", "Cookie", "读取本地存储失败", { error: String(e) });
   }
 
   var cookie = manualCookie || savedCookie;
@@ -161,12 +221,12 @@
     if (!ts) return;
     var leftMs = ts * 1000 - Date.now();
     if (leftMs <= 0) {
-      console.log("[iKuuu] Cookie 已在 " + formatTs(ts) + " 过期");
+      log("fail", "Cookie", "已过期：" + formatTs(ts));
       return;
     }
     var days = Math.ceil(leftMs / 86400000);
     // 每次都记一行：想知道站点给的 Cookie 到底几天，看这里（expire_in 是登录时写死的）
-    console.log("[iKuuu] Cookie 到期 " + formatTs(ts) + "（剩 " + days + " 天）");
+    log("info", "Cookie", "到期 " + formatTs(ts) + "（剩 " + days + " 天）");
     if (days > EXPIRE_WARN_DAYS) return;
 
     var stamp = todayStamp() + "|" + ts;
@@ -175,11 +235,11 @@
       last = String(store.read(EXPIRE_WARN_KEY) || "");
     } catch (e) {}
     if (last === stamp) {
-      console.log("[iKuuu] 今天已经提醒过 Cookie 即将过期");
+      log("debug", "Cookie", "今天已提醒过即将过期");
       return;
     }
     if (!notifyEnabled) {
-      console.log("[iKuuu] Cookie 即将过期（" + formatTs(ts) + "），通知已关闭");
+      log("retry", "Cookie", "即将过期（" + formatTs(ts) + "），通知已关闭");
       return;
     }
 
@@ -192,9 +252,9 @@
         "请在 Safari 打开 https://ikuuu.org 重新登录一次；" +
         "抓取 Cookie 开着会自动覆盖旧值，关着的话把新 Cookie 填到插件参数里。");
     } catch (e) {
-      console.log("[iKuuu] 过期提醒发送失败：" + e);
+      log("fail", "通知", "过期提醒发送失败", { error: String(e) });
     }
-    console.log("[iKuuu] 已提醒 Cookie 即将过期：" + formatTs(ts));
+    log("retry", "Cookie", "已发出即将过期提醒：" + formatTs(ts));
   }
 
   /**
@@ -226,25 +286,47 @@
    * Loon：直接用 $httpClient.get / post。
    */
   function httpRequest(method, url, headers, body, callback) {
+    var started = Date.now();
+    var tag = method + " " + String(url).replace(/^https?:\/\//, "");
+    log("info", tag, "开始请求", { headers: maskHeaders(headers || {}) });
+
     if (typeof $task !== "undefined" && $task && $task.fetch) {
       var opt = requestOptions(url, headers, method, body);
       $task.fetch(opt).then(function (resp) {
-        callback(null, resp || {}, (resp && resp.body !== undefined) ? resp.body : "");
+        var elapsed = Date.now() - started;
+        var text = (resp && resp.body !== undefined) ? String(resp.body) : "";
+        log("debug", tag, "收到响应 (" + elapsed + "ms)", {
+          status: (resp && (resp.statusCode || resp.status)) || 0,
+          size: text.length,
+          bodyHead: text.slice(0, 300)
+        });
+        callback(null, resp || {}, text);
       }, function (err) {
         var msg = (err && (err.error || err.message)) ? (err.error || err.message) : String(err);
+        log("fail", tag, "请求异常 (" + (Date.now() - started) + "ms)", { error: msg });
         callback(msg, null, null);
       });
       return;
     }
     var loose = requestOptions(url, headers);
+    var done = function (error, response, data) {
+      var elapsed = Date.now() - started;
+      if (error) {
+        log("fail", tag, "请求异常 (" + elapsed + "ms)", { error: String(error) });
+      } else {
+        var text = String(data === null || data === undefined ? "" : data);
+        log("debug", tag, "收到响应 (" + elapsed + "ms)", {
+          status: (response && response.status) || 0,
+          size: text.length,
+          bodyHead: text.slice(0, 300)
+        });
+      }
+      callback(error, response, data);
+    };
     if (method === "POST") {
-      $httpClient.post(loose, function (error, response, data) {
-        callback(error, response, data);
-      });
+      $httpClient.post(loose, done);
     } else {
-      $httpClient.get(loose, function (error, response, data) {
-        callback(error, response, data);
-      });
+      $httpClient.get(loose, done);
     }
   }
 
@@ -269,12 +351,12 @@
       try {
         notify("iKuuu 签到", subtitle, text);
       } catch (e) {
-        console.log("[iKuuu] 通知发送失败：" + e);
+        log("fail", "通知", "发送失败", { error: String(e) });
       }
     }
-    console.log("[iKuuu] " + subtitle + " | " + text.replace(/\n/g, " / "));
-    console.log("[iKuuu] " + VERSION + " 总耗时 " + (Date.now() - T0) + "ms" +
-      (parallel ? "（并行读流量）" : ""));
+    log("info", "RESULT", subtitle + " | " + text.replace(/\n/g, " / "));
+    log("info", "RESULT", "总耗时 " + (Date.now() - T0) + "ms" +
+      (parallel ? "（先读流量模式）" : "（先签到模式）"));
     // Quantumult X 的定时任务脚本无需 $done()，有则调用不影响
     try {
       if (typeof $done === "function") $done();
@@ -451,7 +533,7 @@
         if (hit) return hit;
       }
     } catch (e) {
-      console.log("[iKuuu] 字节定位失败，退回整页解码：" + e);
+      log("debug", "流量页", "字节定位失败，退回整页解码", { error: String(e) });
     }
     return pick(extractHtml(data), label);
   }
@@ -521,22 +603,24 @@
 
   /* ---------- 流量播报（失败不影响签到结果） ---------- */
 
-  function fetchTraffic(callback, attempt) {
+  function fetchTraffic(callback, attempt, base) {
     attempt = attempt || 1;
+    var host = base || HOST;
     var started = Date.now();
-    httpRequest("GET", HOST + "/user", {
+    httpRequest("GET", host + "/user", {
       "Cookie": cookie,
       "User-Agent": UA,
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "Referer": HOST + "/user"
+      "Referer": host + "/user"
     }, null, function (error, response, data) {
       if (error && attempt < 2) {
+        log("retry", "流量页", "第 " + attempt + " 次失败，1s 后重试", { error: String(error) });
         return setTimeout(function () {
-          fetchTraffic(callback, attempt + 1);
+          fetchTraffic(callback, attempt + 1, host);
         }, 1000);
       }
       if (error || !data) {
-        console.log("[iKuuu] 读流量失败 t=" + (Date.now() - T0) + "ms：" + (error || "空响应"));
+        log("fail", "流量页", "读取失败", { t: (Date.now() - T0) + "ms", error: String(error || "空响应") });
         return callback(null);
       }
       var result = null;
@@ -544,11 +628,22 @@
         var t = Date.now();
         var rest = extractTraffic(data, "剩余流量");
         var decodeMs = Date.now() - t;
-        if (rest) result = { line: "剩余流量：" + rest, value: rest, bytes: sizeToBytes(rest) };
-        console.log("[iKuuu] 流量页 t=" + (Date.now() - T0) + "ms 请求 " + (t - started) +
-          "ms 解码 " + decodeMs + "ms 大小 " + String(data).length + "B");
+        if (rest) {
+          result = { line: "剩余流量：" + rest, value: rest, bytes: sizeToBytes(rest) };
+          log("ok", "流量页", "读到剩余流量：" + rest, {
+            total: (Date.now() - T0) + "ms",
+            request: (t - started) + "ms",
+            decode: decodeMs + "ms",
+            size: String(data).length + "B"
+          });
+        } else {
+          log("retry", "流量页", "页面未找到「剩余流量」（可能被踢到登录页）", {
+            size: String(data).length + "B",
+            bodyHead: String(data).slice(0, 200)
+          });
+        }
       } catch (e) {
-        console.log("[iKuuu] 解析流量失败：" + e);
+        log("fail", "流量页", "解析失败", { error: String(e) });
       }
       callback(result);
     });
@@ -634,27 +729,29 @@
     return { subtitle: subtitle, body: msg, checked: ret === 1, bonus: bonus };
   }
 
-  function attemptCheckin(attempt, callback) {
-    httpRequest("POST", HOST + "/user/checkin", {
+  function attemptCheckin(attempt, callback, base) {
+    var host = base || HOST;
+    httpRequest("POST", host + "/user/checkin", {
       "Cookie": cookie,
       "User-Agent": UA,
       "Accept": "application/json, text/javascript, */*; q=0.01",
-      "Referer": HOST + "/user",
-      "Origin": HOST,
+      "Referer": host + "/user",
+      "Origin": host,
       "X-Requested-With": "XMLHttpRequest"
     }, "", function (error, response, data) {
       if (error && attempt < MAX_ATTEMPTS) {
-        console.log("[iKuuu] 第 " + attempt + " 次请求失败：" + error + "，1.5 秒后重试");
+        log("retry", "签到", "第 " + attempt + " 次请求失败，1.5s 后重试", { error: String(error) });
         return setTimeout(function () {
-          attemptCheckin(attempt + 1, callback);
+          attemptCheckin(attempt + 1, callback, host);
         }, 1500);
       }
-      console.log("[iKuuu] 签到返回 t=" + (Date.now() - T0) + "ms 第 " + attempt + " 次");
+      log("info", "签到", "第 " + attempt + " 次请求返回", { t: (Date.now() - T0) + "ms" });
       callback(handleCheckin(error, response, data, attempt));
     });
   }
 
   if (!cookie) {
+    log("fail", "MAIN", "没有 Cookie，任务中止");
     return finish("没有 Cookie", [
       "还没拿到登录 Cookie。",
       "① 把插件的「抓取 Cookie」开关打开，再在 Safari 打开 https://ikuuu.org 登录一次；",
@@ -662,47 +759,118 @@
     ].join("\n"));
   }
 
+  log("info", "MAIN", "=== iKuuu 签到任务启动 ===", {
+    version: VERSION,
+    domains: DOMAINS,
+    mode: parallel ? "先读流量再签到" : "先签到再读流量",
+    cookie: maskCookie(cookie)
+  });
+
   checkCookieExpire();
 
-  if (!parallel) {
-    // 默认串行：签到落库之后才读流量，数字是签到后的准确值（多一次往返）
-    attemptCheckin(1, function (r) {
-      if (r.fail) return finish(r.subtitle, r.body);
-      fetchTraffic(function (traffic) {
-        finish(r.subtitle, r.body + (traffic ? "\n" + traffic.line : ""));
-      });
-    });
-    return;
+  /* ---------- 单域名完整流程 ---------- */
+
+  /**
+   * 在指定域名上跑一遍完整流程，通过 done(结果) 回调返回：
+   *   { ok: true }            签到完成（含「今日已签到」）
+   *   { ok: false, fatal: true } Cookie 失效，所有域名共用 Cookie，直接终止
+   *   { ok: false }           网络/解析失败，可切换下一个域名
+   */
+  function runOnDomain(base, done) {
+    var domainTag = base.replace(/^https?:\/\//, "");
+    log("info", "MAIN", "尝试域名 " + domainTag);
+
+    var afterCheckin = function (r) {
+      log("info", "签到", "结果：" + r.subtitle, { checked: !!r.checked, fail: !!r.fail });
+      if (r.fail) {
+        var fatal = /Cookie 已失效/.test(r.subtitle);
+        if (!parallel) return done({ ok: false, fatal: fatal, result: r });
+        // 先读模式下的失败也走收尾
+        return done({ ok: false, fatal: fatal, result: r, traffic: currentTraffic });
+      }
+      if (!parallel) {
+        return fetchTraffic(function (traffic) {
+          done({ ok: true, result: r, traffic: traffic });
+        }, 1, base);
+      }
+      done({ ok: true, result: r, traffic: currentTraffic });
+    };
+
+    var currentTraffic = null;
+
+    if (!parallel) {
+      // 默认串行：签到落库之后才读流量，数字是签到后的准确值
+      return attemptCheckin(1, afterCheckin, base);
+    }
+
+    // 先读流量页，拿到结果再签到：保证页面在签到落库之前生成，加法才成立
+    fetchTraffic(function (traffic) {
+      currentTraffic = traffic;
+      if (traffic) {
+        log("ok", "流量页", "签到前读数 " + traffic.value);
+      } else {
+        log("retry", "流量页", "没读到，照常签到（本次不报剩余流量）");
+      }
+      attemptCheckin(1, afterCheckin, base);
+    }, 1, base);
   }
 
-  // 先读流量页，拿到结果再签到：只有这样才能保证页面是在签到落库之前生成的，
-  // 「页面读数 + 签到赠送」的加法才成立。
-  // 旧版是两个请求并行发出：页面可能晚于签到落库才渲染（2026-11-25 实测流量页 6.3s、
-  // 签到 0.39s），读到的 249.53 GB 已经含了当天赠送，再加一次就成了 252.24 GB。
-  // 代价是签到要等页面读完（站点高峰时几秒），换来的是加法有依据。
-  fetchTraffic(function (traffic) {
-    if (traffic) {
-      console.log("[iKuuu] 流量页（签到前）t=" + (Date.now() - T0) + "ms 拿到 " + traffic.value);
-    } else {
-      console.log("[iKuuu] 流量页没读到，照常签到（这次不报剩余流量）");
+  /* ---------- 多域名调度 ---------- */
+
+  function runDomainAt(index) {
+    if (index >= DOMAINS.length) {
+      log("fail", "MAIN", "=== 所有域名均失败 (总耗时 " + (Date.now() - T0) + "ms) ===");
+      return finish("所有域名失败", "已依次尝试：" + DOMAINS.join("、") +
+        "\n请检查网络，或确认 Cookie 是否还有效。");
     }
-    attemptCheckin(1, function (r) {
-      var body = r.body;
-      var bonus = r.checked ? r.bonus : null;
-      var line = "";
-      if (traffic && bonus) {
-        var total = traffic.bytes + bonus.bytes;
-        // 加数单独一行：页面读数 || 签到赠送（去掉单位前的空格，方便一眼对账）
-        body += (body ? "\n" : "") + "页面·签到 " + compactSize(traffic.value) +
-          "||" + compactSize(bonus.text);
-        line = "剩余流量：≈ " + formatBytes(total);
-        console.log("[iKuuu] 剩余流量 页面=" + traffic.value + " 签到=" + bonus.text +
-          " 合计=" + formatBytes(total) + "（页面早于签到，加法成立）");
-      } else if (traffic) {
-        line = (r.checked && !r.fail) ? "剩余流量：" + traffic.value + "（签到前）" : traffic.line;
+
+    var base = DOMAINS[index];
+    var domainTag = base.replace(/^https?:\/\//, "");
+
+    runOnDomain(base, function (out) {
+      if (out.ok) {
+        var r = out.result;
+        var traffic = out.traffic;
+        var body = r.body;
+        var bonus = r.checked ? r.bonus : null;
+        var line = "";
+
+        if (parallel) {
+          if (traffic && bonus) {
+            var total = traffic.bytes + bonus.bytes;
+            body += (body ? "\n" : "") + "页面·签到 " + compactSize(traffic.value) +
+              "||" + compactSize(bonus.text);
+            line = "剩余流量：≈ " + formatBytes(total);
+            log("ok", "流量", "页面=" + traffic.value + " 签到=" + bonus.text +
+              " 合计=" + formatBytes(total) + "（页面早于签到，加法成立）");
+          } else if (traffic) {
+            line = (r.checked && !r.fail) ? "剩余流量：" + traffic.value + "（签到前）" : traffic.line;
+          } else if (bonus) {
+            line = "签到赠送：" + bonus.text;
+          }
+        } else {
+          if (traffic) {
+            line = traffic.line;
+            log("ok", "流量", "签到后读数 " + traffic.value);
+          }
+        }
+
+        if (line) body += (body ? "\n" : "") + line;
+        body += (body ? "\n" : "") + "域名：" + domainTag;
+        log("ok", "MAIN", "=== 任务完成 (总耗时 " + (Date.now() - T0) + "ms) ===");
+        return finish(r.subtitle, body);
       }
-      if (line) body += (body ? "\n" : "") + line;
-      finish(r.subtitle, body);
+
+      if (out.fatal) {
+        log("fail", "MAIN", "Cookie 失效（各域名共用同一份 Cookie），终止全部尝试");
+        return finish(out.result.subtitle, out.result.body);
+      }
+
+      // 网络类失败 → 换下一个域名（先读/先签到两种模式都要继续尝试）
+      log("retry", "MAIN", domainTag + " 失败，切换到下一个域名");
+      return runDomainAt(index + 1);
     });
-  });
+  }
+
+  runDomainAt(0);
 })();
