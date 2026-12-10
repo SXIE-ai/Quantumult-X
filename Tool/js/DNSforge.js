@@ -39,11 +39,17 @@ function sleep(ms) {
 
 function http(method, path, body, token) {
   return new Promise((resolve) => {
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = {};
+    // Quantumult X 的 $task.fetch 在 body 为极短字符串（如 "{}"）时的 POST
+    // 存在不发包直接挂起的已知问题；空对象一律视为「无 body」，不传该字段。
+    const isEmptyBody =
+      body == null ||
+      (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0);
+    const payload = isEmptyBody ? undefined : JSON.stringify(body);
+    if (payload !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers['Authorization'] = 'Bearer ' + token;
     const url = BASE + path;
-    const payload = body ? JSON.stringify(body) : undefined;
-    log(`请求开始: ${method} ${path} | hasToken=${Boolean(token)}`);
+    log(`请求开始: ${method} ${path} | hasToken=${Boolean(token)} | hasBody=${payload !== undefined}`);
 
     if (isQX) {
       $task.fetch({
@@ -225,7 +231,7 @@ if (typeof $response !== 'undefined') {
       // 2. 签到
       let r;
       try {
-        r = await withAuth((t) => http('POST', '/me/checkin', {}, t));
+        r = await withAuth((t) => http('POST', '/me/checkin', null, t));
       } catch (e) {
         log(`执行签到请求异常: ${String((e && e.message) || e)}`);
         fail('登录已过期, 请打开 DNSForge 网页登录一次');
