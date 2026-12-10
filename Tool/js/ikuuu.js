@@ -343,13 +343,51 @@
     return "CK 剩余：" + Math.ceil(leftMs / 86400000) + " 天（" + formatTs(ts) + " 到期）";
   }
 
-  function finish(subtitle, content) {
+  /**
+   * 通知标题：把结果直接写进标题，避免「iKuuu 签到 / 签到成功」这种复读感。
+   * 返回 { title, titleShort }，titleShort 用于不让标题过长的情况。
+   */
+  function buildTitle(subtitle) {
+    var s = String(subtitle || "");
+    if (/签到成功/.test(s)) return "✅ iKuuu 签到成功";
+    if (/今日已签到/.test(s)) return "🔁 iKuuu 今日已签到";
+    if (/Cookie 已失效|未登录/.test(s)) return "🔑 iKuuu Cookie 失效";
+    if (/过期/.test(s)) return "⏳ iKuuu Cookie 过期";
+    if (/失败|异常|TLS/.test(s)) return "❌ iKuuu " + s;
+    if (/没有 Cookie/.test(s)) return "🚫 iKuuu 未配置 Cookie";
+    return "iKuuu " + s;
+  }
+
+  /** 字节数 → 通知副标题里的紧凑写法（2.5 GB / 512 MB） */
+  function shortSize(bytes) {
+    if (bytes === null || bytes === undefined || !isFinite(bytes) || bytes <= 0) return "";
+    if (bytes >= SIZE_MULT.TB) return (Math.round(bytes / SIZE_MULT.TB * 10) / 10) + " TB";
+    if (bytes >= SIZE_MULT.GB) {
+      var gb = bytes / SIZE_MULT.GB;
+      return (gb >= 100 ? Math.round(gb) : Math.round(gb * 10) / 10) + " GB";
+    }
+    var mb = bytes / SIZE_MULT.MB;
+    return (mb >= 100 ? Math.round(mb) : Math.round(mb * 10) / 10) + " MB";
+  }
+
+  /**
+   * 副标题：只放关键数字，形如「+2.5 GB · 剩余 55.46 GB」。
+   * 没有赠送量时只显示剩余；两者都没有时返回空串（系统会自动折叠副标题）。
+   */
+  function buildSummary(bonusBytes, restBytes) {
+    var parts = [];
+    if (bonusBytes > 0) parts.push("+" + shortSize(bonusBytes));
+    if (restBytes > 0) parts.push("剩余 " + shortSize(restBytes));
+    return parts.join(" · ");
+  }
+
+  function finish(subtitle, content, summary) {
     var text = String(content);
     var info = expireText();
     if (info) text += "\n" + info;
     if (notifyEnabled) {
       try {
-        notify("iKuuu 签到", subtitle, text);
+        notify(buildTitle(subtitle), summary ? String(summary) : "", text);
       } catch (e) {
         log("fail", "通知", "发送失败", { error: String(e) });
       }
@@ -835,30 +873,39 @@
         var bonus = r.checked ? r.bonus : null;
         var line = "";
 
+        var bonusBytes = 0;
+        var restBytes = 0;
+
         if (parallel) {
           if (traffic && bonus) {
             var total = traffic.bytes + bonus.bytes;
             body += (body ? "\n" : "") + "页面·签到 " + compactSize(traffic.value) +
               "||" + compactSize(bonus.text);
             line = "剩余流量：≈ " + formatBytes(total);
+            bonusBytes = bonus.bytes || 0;
+            restBytes = traffic.bytes || 0; // 副标题用页面读数与「+赠送」并列
             log("ok", "流量", "页面=" + traffic.value + " 签到=" + bonus.text +
               " 合计=" + formatBytes(total) + "（页面早于签到，加法成立）");
           } else if (traffic) {
             line = (r.checked && !r.fail) ? "剩余流量：" + traffic.value + "（签到前）" : traffic.line;
+            restBytes = traffic.bytes || 0;
           } else if (bonus) {
             line = "签到赠送：" + bonus.text;
+            bonusBytes = bonus.bytes || 0;
           }
         } else {
           if (traffic) {
             line = traffic.line;
+            restBytes = traffic.bytes || 0;
             log("ok", "流量", "签到后读数 " + traffic.value);
           }
+          if (bonus) bonusBytes = bonus.bytes || 0;
         }
 
         if (line) body += (body ? "\n" : "") + line;
         body += (body ? "\n" : "") + "域名：" + domainTag;
         log("ok", "MAIN", "=== 任务完成 (总耗时 " + (Date.now() - T0) + "ms) ===");
-        return finish(r.subtitle, body);
+        return finish(r.subtitle, body, buildSummary(bonusBytes, restBytes));
       }
 
       if (out.fatal) {
