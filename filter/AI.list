@@ -1,7 +1,8 @@
 # 2026-10-07 22:40:50
 # OpenAI
-host-regex, chatgpt-async-webps-prod-.*\.webpubsub\.azure\.com
-host-regex, openaicom-api-.*\.azurefd\.net
+HOST-WILDCARD, *chatgpt-async-webps-prod-*.webpubsub.azure.com
+HOST-WILDCARD, *openaicom-api-*.azurefd.net
+
 DOMAIN, chatgpt.livekit.cloud
 DOMAIN, host.livekit.cloud
 DOMAIN, openai.com.cdn.cloudflare.net
@@ -64,7 +65,7 @@ DOMAIN-SUFFIX, antigravity.google
 DOMAIN-SUFFIX, antigravity-unleash.goog
 DOMAIN, daily-cloudcode-pa.sandbox.googleapis.com
 DOMAIN, daily-cloudcode-pa.googleapis.com
-AND, ((DOMAIN-KEYWORD, antigravity-auto-updater-), (DOMAIN-SUFFIX, run.app))
+HOST-WILDCARD, *antigravity-auto-updater-*.run.app
 
 # Anthropic
 DOMAIN-SUFFIX, anthropic.com
