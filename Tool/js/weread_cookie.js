@@ -1,274 +1,217 @@
 /*
-#!name=微信读书·Cookie捕获
-#!desc=捕获微信读书 App 与网页端凭据（vid/skey/refreshToken/deviceId/wr_vid/wr_skey），配合 wxds.js 实现每日自动领奖
-#!author=TomCatXue (adapted for Quantumult X)
-#!icon=https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/weread.png
-*/
+ * 微信读书 Cookie 捕获 — Quantumult X 专用
+ * Version: 2026-12-15.qx1
+ * Based on TomCatXue / SXIE-ai weread_cookie.js.
+ * 仅本地捕获，不发起网络请求、不修改请求/响应、不上传凭据。
+ * 保存键仍为 weread_auth_v2，保持原字段结构；单账号（新账号覆盖旧账号）。
+ * 配置见 weread_cookie.qx.conf。login 必须同时配置请求体及响应体捕获。
+ * QX 的 body 重写不会对空 body 执行；普通 API 使用 request-header。
+ * accessToken 仅沿用旧版作为 Web 票据的候选值，真实 H5 Cookie 优先；
+ * 这不是对微信读书服务端票据等价性的保证。
+ */
+(function () {
+    "use strict";
+    var AUTH_KEY = "weread_auth_v2";
+    var NOTICE_KEY = "weread_qx_capture_notice";
+    var NOTICE_GAP = 10000;
 
-const AUTH_KEY = "weread_auth_v2";
-const $ = new Env("WeRead · Cookie捕获");
-
-function getHeader(headers, name) {
-    let target = String(name).toLowerCase();
-    for (let k in (headers || {})) {
-        if (String(k).toLowerCase() === target) return headers[k];
+    function log(message) { console.log("[WeRead QX] " + message); }
+    function text(value) {
+        if (typeof value === "string") return value.trim();
+        if (typeof value === "number" && isFinite(value)) return String(value);
+        return "";
     }
-    return "";
-}
-
-function getStoredAuth() {
-    let raw = $persistentStore.read(AUTH_KEY);
-    if (!raw) return {};
-    try { return JSON.parse(raw); } catch (e) { return {}; }
-}
-
-function saveAuthAndNotify(auth, tag, title, defaultSub, detailLines) {
-    $persistentStore.write(JSON.stringify(auth), AUTH_KEY);
-
-    if (!isFullWeReadAuth(auth)) {
-        $log("[WeRead] 凭据尚未抓全，已本地保存，等待补齐...");
-        return;
+    function header(headers, name) {
+        var keys = Object.keys(headers || {});
+        for (var i = 0; i < keys.length; i++) {
+            if (keys[i].toLowerCase() === name) return text(headers[keys[i]]);
+        }
+        return "";
     }
-    saveAndSyncFullAuth(auth, tag, title, defaultSub, detailLines);
-}
+    function unescapeValue(value) {
+        try { return decodeURIComponent(value); } catch (_) { return value; }
+    }
+    function cookies(raw) {
+        var result = Object.create(null);
+        raw.split(";").forEach(function (pair) {
+            var index = pair.indexOf("=");
+            if (index < 1) return;
+            var key = unescapeValue(pair.slice(0, index).trim());
+            var value = unescapeValue(pair.slice(index + 1).trim());
+            if (key === "wr_vid" || key === "wr_skey") result[key] = value;
+        });
+        return result;
+    }
+    // 不依赖 Node Buffer / $base64 / atob；QX 原生 JS 即可运行。
+    function base64Decode(raw) {
+        var value = raw.replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/");
+        if (!value || !/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4 === 1) return "";
+        var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var bits = 0, count = 0, encoded = "";
+        for (var i = 0; i < value.length; i++) {
+            if (value.charAt(i) === "=") break;
+            bits = (bits << 6) | alphabet.indexOf(value.charAt(i));
+            count += 6;
+            if (count >= 8) {
+                count -= 8;
+                var byte = (bits >> count) & 255;
+                encoded += "%" + ("0" + byte.toString(16)).slice(-2);
+            }
+        }
+        try { return decodeURIComponent(encoded); } catch (_) { return ""; }
+    }
+    function objectJSON(raw) {
+        try {
+            var value = JSON.parse(raw);
+            return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+        } catch (_) { return null; }
+    }
+    function decodeBody(body) {
+        if (typeof body !== "string" || !body) return null;
+        return objectJSON(body) || objectJSON(base64Decode(body));
+    }
+    function readAuth() {
+        var raw = $prefs.valueForKey(AUTH_KEY);
+        if (!raw) return {};
+        var value = objectJSON(raw);
+        if (!value) {
+            // 不自动覆盖损坏的记录，避免静默丢失现有凭据。
+            throw new Error("INVALID_LOCAL_AUTH");
+        }
+        return value;
+    }
+    function apply(target, patch) {
+        Object.keys(patch).forEach(function (key) {
+            var value = text(patch[key]);
+            if (value && key !== "__proto__" && key !== "constructor" && key !== "prototype") target[key] = value;
+        });
+    }
+    function account(auth, vid) {
+        if (!vid) return auth;
+        var oldVid = text(auth.vid) || text(auth.wrVid);
+        if (oldVid && oldVid !== vid) {
+            log("检测到账号切换，旧账号凭据不与新账号混用。");
+            return {};
+        }
+        // 已有不一致的旧记录：清除另一账号的 Web 票据。
+        if (auth.wrVid && text(auth.wrVid) !== vid) {
+            delete auth.wrVid;
+            delete auth.wrSkey;
+            delete auth.flipUa;
+            delete auth.flipTime;
+        }
+        return auth;
+    }
+    function status(auth) {
+        var app = Boolean(auth.vid && auth.skey);
+        var refresh = Boolean(auth.refreshToken && auth.deviceId);
+        var web = Boolean(auth.wrVid && auth.wrSkey);
+        return "App凭据：" + (app ? "已记录" : "待补齐") +
+            "\n换票字段：" + (refresh ? "已记录" : "待补齐") +
+            "\nWeb票据：" + (web ? "已记录（有效性待任务验证）" : "待补齐") +
+            "\n存储键：" + AUTH_KEY;
+    }
+    function save(auth, before, source, stamp) {
+        if (JSON.stringify(auth) === before) return;
+        auth[stamp] = Date.now();
+        if (!$prefs.setValueForKey(JSON.stringify(auth), AUTH_KEY)) {
+            log("本地写入失败，未报告捕获成功。");
+            return;
+        }
+        log(source + "凭据已保存（不输出凭据内容）。");
+        var now = Date.now();
+        var last = Number($prefs.valueForKey(NOTICE_KEY) || 0);
+        if (last > 0 && now >= last && now - last < NOTICE_GAP) return;
+        var complete = Boolean(auth.vid && auth.skey && auth.refreshToken && auth.deviceId && auth.wrVid && auth.wrSkey);
+        $notify("微信读书 · 凭据捕获", complete ? "所需字段已记录，待任务验证" : "已保存部分凭据，可继续补齐", status(auth));
+        $prefs.setValueForKey(String(now), NOTICE_KEY);
+    }
 
-function isFullWeReadAuth(auth) {
-    return Boolean(auth && auth.refreshToken && auth.deviceId && auth.wrVid && auth.wrSkey);
-}
-
-function saveAndSyncFullAuth(auth, tag, title, defaultSub, detailLines) {
-    $persistentStore.write(JSON.stringify(auth), AUTH_KEY);
-
-    const payload = Object.assign({}, auth || {});
-    const preferCoin = String($persistentStore.read("prefer_coin") || "2").trim();
-    if (preferCoin) payload.prefer_coin = preferCoin;
-
-    const hasApp = Boolean(auth.refreshToken && auth.deviceId);
-    const hasWeb = Boolean(auth.wrVid && auth.wrSkey);
-    let integrity = "";
-    if (hasApp && hasWeb) integrity = "满血凭据 (已激活脱机换票与全功能任务)";
-    else if (hasApp) integrity = "App基础凭据 (建议打开「翻牌」页面补齐Web票据)";
-    else if (hasWeb) integrity = "Web基础凭据 (建议打开App「我」页面激活脱机换票)";
-    else integrity = "部分就绪";
-
-    let sub = defaultSub;
-    let lines = [].concat(detailLines || []);
-    lines.push("• 凭据状态: " + integrity);
-    sub = "🎉 微信读书凭据已捕获";
-    lines.push("• 存储键: " + AUTH_KEY);
-    notifyOnce(tag, title, sub, lines.join("\n"));
-    $log("[WeRead] " + sub);
-}
-
-// 10 秒去重：同一页面并发请求只提示一次
-const NOTIFY_GAP_MS = 10 * 1000;
-function notifyOnce(tag, title, sub, body) {
-    let key = "weread_notify_" + tag;
-    let last = Number($persistentStore.read(key) || 0);
-    if (Date.now() - last < NOTIFY_GAP_MS) return false;
-    $persistentStore.write(String(Date.now()), key);
-    $notification.post(title, sub, body);
-    return true;
-}
-
-function decodeBody(str) {
-    if (!str) return null;
-    try { return JSON.parse(str); } catch (e) { }
     try {
-        if (typeof $base64 !== "undefined") return JSON.parse($base64.decode(str));
-        if (typeof Buffer !== "undefined") return JSON.parse(Buffer.from(str, "base64").toString("utf-8"));
-    } catch (e) { }
-    return null;
-}
-
-function parseCookieStr(cookieStr) {
-    let c = {};
-    if (!cookieStr) return c;
-    cookieStr.split(";").forEach(pair => {
-        let eq = pair.indexOf("=");
-        if (eq > 0) {
-            let k = decodeURIComponent(pair.slice(0, eq).trim());
-            let v = decodeURIComponent(pair.slice(eq + 1).trim());
-            c[k] = v;
-        }
-    });
-    return c;
-}
-
-(function main() {
-    let url = "";
-    if (typeof $request !== "undefined" && $request.url) url = $request.url;
-    else if (typeof $response !== "undefined" && $response.url) url = $response.url;
-
-    // 仅处理微信读书域名
-    if (!url || url.indexOf("weread.qq.com") === -1) { $done({}); return; }
-
-    let headers = (typeof $request !== "undefined" && $request.headers) ? $request.headers : ((typeof $response !== "undefined" && $response.headers) ? $response.headers : {});
-    let existing = getStoredAuth();
-    let updated = false;
-
-    // ============================================================
-    // 1. 翻牌游戏页面 -> 捕获 wr_vid, wr_skey
-    // ============================================================
-    if (url.indexOf("://weread.qq.com/flip-card-game") !== -1) {
-        let cookie = getHeader(headers, "cookie") || "";
-        if (cookie) {
-            let c = parseCookieStr(cookie);
-            if (c.wr_vid && c.wr_skey) {
-                let changed = (existing.wrVid !== c.wr_vid || existing.wrSkey !== c.wr_skey);
-                if (changed) {
-                    existing.wrVid = c.wr_vid;
-                    existing.wrSkey = c.wr_skey;
-                    if (!existing.vid) existing.vid = c.wr_vid;
-                    existing.flipUa = headers["user-agent"] || headers["User-Agent"] || existing.flipUa || "";
-                    existing.flipTime = Date.now();
-                    saveAuthAndNotify(existing, "flip", "微信读书 · 翻牌游戏", "✅ 翻牌 Cookie 获取成功", [
-                        "• wr_vid: " + c.wr_vid,
-                        "• wr_skey: " + c.wr_skey.slice(0, 8) + "..."
-                    ]);
-                } else {
-                    notifyOnce("flip", "微信读书 · 翻牌游戏", "✅ 翻牌 Cookie 有效 (未变化)",
-                        "• wr_vid: " + c.wr_vid + "\n• wr_skey: " + c.wr_skey.slice(0, 8) + "...");
-                }
-            }
-        }
-        $done({}); return;
-    }
-
-    // ============================================================
-    // 2. App 登录接口 -> 核心：捕获 refreshToken + deviceId + vid + skey + accessToken
-    // ============================================================
-    if (url.indexOf("/login") !== -1) {
-        // 请求阶段：提取 deviceId、refreshToken
-        if (typeof $request !== "undefined" && $request.body) {
-            let reqData = decodeBody($request.body);
-            if (reqData) {
-                if (reqData.deviceId && existing.deviceId !== reqData.deviceId) {
-                    existing.deviceId = reqData.deviceId; updated = true;
-                }
-                if (reqData.refreshToken && existing.refreshToken !== reqData.refreshToken) {
-                    existing.refreshToken = reqData.refreshToken; updated = true;
-                }
-                if (reqData.deviceName) existing.deviceName = reqData.deviceName;
-            }
-        }
-
-        // 响应阶段：提取 vid、skey、accessToken、refreshToken、openId
-        if (typeof $response !== "undefined" && $response.body) {
-            let respData = decodeBody($response.body);
-            if (respData && respData.vid && respData.skey) {
-                existing.vid = String(respData.vid);
-                existing.skey = respData.skey;
-                existing.accessToken = respData.accessToken;
-                // 关键：accessToken 即为 H5 翻牌的 wr_skey
-                existing.wrSkey = respData.accessToken;
-                existing.wrVid = String(respData.vid);
-                if (respData.refreshToken) existing.refreshToken = respData.refreshToken;
-                if (respData.openId) existing.openId = respData.openId;
-                existing.authTime = Date.now();
-                updated = true;
-            }
-        }
-
-        if (updated) {
-            let hasToken = Boolean(existing.refreshToken && existing.deviceId);
-            let sub = hasToken ? "✅ 登录凭证获取成功 (已激活脱机换票)" : "✅ 登录凭证已记录";
-            let lines = [
-                "• 账号 vid: " + (existing.vid || "已记录"),
-                "• 换票凭证: " + (hasToken ? "已激活 (含 refreshToken)" : "待补全")
-            ];
-            saveAuthAndNotify(existing, "login", "微信读书 · App端", sub, lines);
-        }
-        $done({}); return;
-    }
-
-    // ============================================================
-    // 3. 免费图书馆 / 领书资格 -> 捕获 vid/skey/basever/channelid/UA
-    // ============================================================
-    if (url.indexOf("/free/library/list") !== -1 || url.indexOf("/checkfreequalify") !== -1) {
-        let vid = getHeader(headers, "vid");
-        let skey = getHeader(headers, "skey");
-        let basever = "", channelid = "", ua = "";
-        for (let k in headers) {
-            let lk = k.toLowerCase();
-            if (lk === "basever") basever = headers[k];
-            if (lk === "channelid") channelid = headers[k];
-            if (lk === "user-agent") ua = headers[k];
-        }
-        let changed = (vid && existing.vid !== String(vid)) || (skey && existing.skey !== skey)
-            || (basever && existing.basever !== basever) || (channelid && existing.channelid !== channelid)
-            || (ua && existing.ua !== ua);
-        if (changed) {
-            if (vid) existing.vid = String(vid);
-            if (skey) existing.skey = skey;
-            if (basever) existing.basever = basever;
-            if (channelid) existing.channelid = channelid;
-            if (ua) existing.ua = ua;
-            existing.freeTime = Date.now();
-            saveAuthAndNotify(existing, "free", "微信读书 · 免费图书馆", "✅ 凭据已更新", [
-                "• vid: " + (vid || existing.vid || "已记录"),
-                "• skey: " + (skey ? skey.slice(0, 8) + "..." : "已记录")
-            ]);
-        } else if (vid || skey) {
-            notifyOnce("free", "微信读书 · 免费图书馆", "✅ 凭据有效 (未变化)",
-                "• vid: " + (vid || existing.vid || "已记录") + "\n• skey: " + (skey ? skey.slice(0, 8) + "..." : "已记录"));
-        }
-        $done({}); return;
-    }
-
-    // ============================================================
-    // 4. 常规 App API (user/profile, pay/balance, mobileSync 等) -> 捕获 vid/skey/deviceId/UA
-    // ============================================================
-    let vid = getHeader(headers, "vid");
-    let skey = getHeader(headers, "skey");
-
-    if (vid && skey) {
-        let basever = "", channelid = "", ua = "", deviceId = "";
-        for (let k in headers) {
-            let lk = k.toLowerCase();
-            if (lk === "basever") basever = headers[k];
-            if (lk === "channelid") channelid = headers[k];
-            if (lk === "user-agent") ua = headers[k];
-            if (lk === "deviceid") deviceId = headers[k];
-        }
-
-        // 尝试从 URL 参数捕获 device_id
+        if (typeof $request === "undefined" || !$request || typeof $request.url !== "string") return;
+        var req = $request;
+        // 严格核对主机名，避免子串误匹配其他站点或 URL 参数。
+        var match = /^https:\/\/(i\.weread\.qq\.com|weread\.qq\.com)(?::443)?(\/[^?#]*)?(?:[?#]|$)/i.exec(req.url);
+        if (!match) return;
+        var host = match[1].toLowerCase();
+        var path = match[2] || "/";
+        var isResponse = typeof $response !== "undefined" && $response;
+        var isLogin = host === "i.weread.qq.com" && /^\/login\/?$/.test(path);
+        // 响应脚本只读取 login 响应，不误把响应头当请求凭据。
+        if (isResponse && !isLogin) return;
+        var headers = req.headers || {};
+        var auth = readAuth();
+        var before = JSON.stringify(auth);
+        var ua = header(headers, "user-agent");
+        var deviceId = header(headers, "deviceid");
         if (!deviceId) {
-            let m = url.match(/[?&]device_?id=([a-zA-Z0-9_-]+)/i);
-            if (m) deviceId = m[1];
+            var query = /[?&]device_?id=([^&#]+)/i.exec(req.url);
+            if (query) deviceId = unescapeValue(query[1]);
         }
-
-        let changed = (existing.vid !== String(vid) || existing.skey !== skey
-            || (basever && existing.basever !== basever) || (channelid && existing.channelid !== channelid)
-            || (ua && existing.ua !== ua) || (deviceId && existing.deviceId !== deviceId));
-
-        if (changed) {
-            existing.vid = String(vid);
-            existing.skey = skey;
-            if (basever) existing.basever = basever;
-            if (channelid) existing.channelid = channelid;
-            if (ua) existing.ua = ua;
-            if (deviceId) existing.deviceId = deviceId;
-            existing.authTime = Date.now();
-            saveAuthAndNotify(existing, "app", "微信读书 · App端", "✅ App 凭据已更新", [
-                "• vid: " + vid,
-                "• skey: " + skey.slice(0, 4) + "****"
-            ]);
-        } else {
-            notifyOnce("app", "微信读书 · App端", "✅ App 凭据有效 (未变化)",
-                "• vid: " + vid + "\n• skey: " + skey.slice(0, 4) + "****");
+        if (isLogin) {
+            var requestData = decodeBody(req.body);
+            if (isResponse) {
+                var code = Number($response.statusCode);
+                if (!(code >= 200 && code < 300)) return;
+                var responseData = decodeBody($response.body);
+                if (!responseData || !text(responseData.vid) || !text(responseData.skey)) return;
+                var loginVid = text(responseData.vid);
+                auth = account(auth, loginVid);
+                // 响应阶段若能读取本次请求体，才补入同次请求的换票字段。
+                if (requestData) apply(auth, {
+                    deviceId: requestData.deviceId, refreshToken: requestData.refreshToken,
+                    deviceName: requestData.deviceName
+                });
+                apply(auth, {
+                    vid: loginVid, skey: responseData.skey,
+                    accessToken: responseData.accessToken, refreshToken: responseData.refreshToken,
+                    openId: responseData.openId, deviceId: deviceId, ua: ua,
+                    basever: header(headers, "basever"), channelid: header(headers, "channelid")
+                });
+                // 有实际 H5 Cookie 时不以候选 accessToken 覆盖；缺失也不清空旧值。
+                if ((!auth.wrSkey || !auth.flipTime) && text(responseData.accessToken)) {
+                    auth.wrVid = loginVid;
+                    auth.wrSkey = text(responseData.accessToken);
+                }
+            } else {
+                auth = account(auth, header(headers, "vid"));
+                apply(auth, {
+                    vid: header(headers, "vid"), skey: header(headers, "skey"),
+                    deviceId: deviceId, ua: ua,
+                    basever: header(headers, "basever"), channelid: header(headers, "channelid")
+                });
+                if (requestData) apply(auth, {
+                    deviceId: requestData.deviceId, refreshToken: requestData.refreshToken,
+                    deviceName: requestData.deviceName
+                });
+            }
+            save(auth, before, "登录接口", "authTime");
+            return;
         }
-    } else if (url.indexOf("i.weread.qq.com") !== -1) {
-        $log("[WeRead] 本次请求未携带 vid/skey，未更新凭据: " + url.split("?")[0]);
+        if (host === "weread.qq.com" && /^\/flip-card-game(?:\/|$)/.test(path)) {
+            var web = cookies(header(headers, "cookie"));
+            if (!web.wr_vid || !web.wr_skey) return;
+            auth = account(auth, web.wr_vid);
+            apply(auth, { vid: web.wr_vid, wrVid: web.wr_vid, wrSkey: web.wr_skey, flipUa: ua });
+            save(auth, before, "翻牌页面", "flipTime");
+            return;
+        }
+        if (host !== "i.weread.qq.com") return;
+        var vid = header(headers, "vid");
+        var skey = header(headers, "skey");
+        if (!vid || !skey) return;
+        auth = account(auth, vid);
+        apply(auth, {
+            vid: vid, skey: skey, deviceId: deviceId, ua: ua,
+            basever: header(headers, "basever"), channelid: header(headers, "channelid")
+        });
+        var free = /^\/(?:free\/library\/list|checkfreequalify)\/?$/.test(path);
+        save(auth, before, free ? "免费图书馆" : "App接口", free ? "freeTime" : "authTime");
+    } catch (_) {
+        // 错误对象/原始 body 可能携带认证信息，固定文案而不回显。
+        log("捕获未完成：请检查本地记录与配置；原始请求继续放行，未输出敏感数据。");
+    } finally {
+        // 无论无匹配、解析失败、存储异常，都只调用一次；不修改网络内容。
+        $done({});
     }
-
-    $done({});
 })();
-
-function Env(name) {
-    this.name = name;
-    this.getdata = function (k) { return $persistentStore.read(k); };
-    this.setdata = function (v, k) { return $persistentStore.write(v, k); };
-    this.msg = function (t, s, b) { $notification.post(t, s, b); };
-    this.log = function (msg) { console.log(msg); };
-}
