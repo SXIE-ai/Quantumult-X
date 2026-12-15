@@ -1,16 +1,28 @@
 /*
-#!name=微信读书·每日阅读奖励（优先体验卡）
-#!desc=每天 23:05 自动领取阅读时长/天数奖励，优先领体验卡，无体验卡再领书币
-#!author=TomCatXue (adapted for Quantumult X)
-#!icon=https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/weread.png
-*/
+ * 微信读书 · 每日自动领取（Quantumult X 版）
+ * 原脚本：https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/weread/weread_claim.js
+ * 原作者：TomCatXue   协议逻辑与签名算法均保持原样，仅做平台 API 适配。
+ *
+ * Quantumult X 配置（[task_local] 段）：
+ * 0 23 * * * https://你的脚本地址/weread_claim_qx.js, tag=微信读书每日领取, enabled=true
+ *
+ * 说明：
+ * 1) QX 没有 $httpClient / $persistentStore / $base64 / $argument，已分别换成
+ *    $task.fetch / $prefs / 内置 base64 实现 / $prefs 读取。
+ * 2) 凭据仍存在持久化键 weread_auth_v2 里（JSON 字符串）。
+ * 3) 奖励偏好键：prefer_coin（2 或留空 = 优先书币；1 = 优先体验卡）。
+ */
 
 const AUTH_KEY = "weread_auth_v2";
-const SCRIPT_VERSION = "2026-12-12-qx";
+const SCRIPT_VERSION = "2026-09-05-qx";
 const API = "https://i.weread.qq.com";
 const PF = "weread_wx-2001-iap-2001-iphone";
 
-// SHA-256 constants
+// 若领取接口返回参数错误/失败，把这里改成 true（部分环境要求 body 走 base64）
+const USE_BASE64_BODY = false;
+// 默认奖励偏好：留空或 2 = 优先书币；1 = 优先体验卡
+const PREFER_COIN_DEFAULT = "";
+
 const SHA256_K = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -25,15 +37,18 @@ const SHA256_K = [
 function sha256Uint8(bytes) {
     const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+
     const n = bytes.length;
     const bitLen = n * 8;
     const padLen = (n % 64 < 56) ? (56 - n % 64) : (120 - n % 64);
+
     const padded = new Uint8Array(n + padLen + 8);
     padded.set(bytes);
     padded[n] = 0x80;
     const dv = new DataView(padded.buffer);
     dv.setUint32(padded.length - 4, bitLen >>> 0, false);
-    dv.setUint32(padded.length - 8, (bitLen / 4294967296) >>> 0, false);
+    dv.setUint32(padded.length - 8, Math.floor(bitLen / 4294967296) >>> 0, false);
+
     const W = new Uint32Array(64);
     for (let off = 0; off < padded.length; off += 64) {
         const block = padded.subarray(off, off + 64);
@@ -44,6 +59,7 @@ function sha256Uint8(bytes) {
             const s1 = (W[i - 2] >>> 17 | W[i - 2] << 15) ^ (W[i - 2] >>> 19 | W[i - 2] << 13) ^ (W[i - 2] >>> 10);
             W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
         }
+
         let [a, b, c, d, e, f, g, h] = H;
         for (let i = 0; i < 64; i++) {
             const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
@@ -58,6 +74,7 @@ function sha256Uint8(bytes) {
         H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
         H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
     }
+
     const out = new Uint8Array(32);
     const odv = new DataView(out.buffer);
     for (let i = 0; i < 8; i++) odv.setUint32(i * 4, H[i], false);
@@ -84,25 +101,85 @@ function bytesToHex(bytes) {
     return s;
 }
 
+// ---------- base64（QX 没有内置 $base64） ----------
+const B64C = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function b64EncodeBytes(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 3) {
+        const b0 = bytes[i];
+        const b1 = i + 1 < bytes.length ? bytes[i + 1] : undefined;
+        const b2 = i + 2 < bytes.length ? bytes[i + 2] : undefined;
+        s += B64C[b0 >> 2];
+        s += B64C[((b0 & 3) << 4) | ((b1 === undefined ? 0 : b1) >> 4)];
+        s += b1 === undefined ? "=" : B64C[((b1 & 15) << 2) | ((b2 === undefined ? 0 : b2) >> 6)];
+        s += b2 === undefined ? "=" : B64C[b2 & 63];
+    }
+    return s;
+}
+
+function b64DecodeToBytes(str) {
+    const clean = String(str).replace(/[^A-Za-z0-9\+\/=]/g, "");
+    const out = [];
+    for (let i = 0; i < clean.length; i += 4) {
+        const c0 = B64C.indexOf(clean[i]);
+        const c1 = B64C.indexOf(clean[i + 1]);
+        if (c0 < 0 || c1 < 0) break;
+        const ch2 = clean[i + 2];
+        const ch3 = clean[i + 3];
+        const c2 = (ch2 === undefined || ch2 === "=") ? -1 : B64C.indexOf(ch2);
+        const c3 = (ch3 === undefined || ch3 === "=") ? -1 : B64C.indexOf(ch3);
+        out.push(((c0 << 2) | (c1 >> 4)) & 0xff);
+        if (c2 >= 0) out.push((((c1 & 15) << 4) | (c2 >> 2)) & 0xff);
+        if (c3 >= 0) out.push((((c2 & 3) << 6) | c3) & 0xff);
+    }
+    return new Uint8Array(out);
+}
+
+function bytesToStr(bytes) {
+    let s = "";
+    let i = 0;
+    while (i < bytes.length) {
+        const c = bytes[i++];
+        if (c < 0x80) {
+            s += String.fromCharCode(c);
+        } else if (c >= 0xc0 && c < 0xe0) {
+            s += String.fromCharCode(((c & 0x1f) << 6) | (bytes[i++] & 0x3f));
+        } else if (c >= 0xe0 && c < 0xf0) {
+            s += String.fromCharCode(((c & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f));
+        } else {
+            const cp = ((c & 0x07) << 18) | ((bytes[i++] & 0x3f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f);
+            const v = cp - 0x10000;
+            s += String.fromCharCode(0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff));
+        }
+    }
+    return s;
+}
+
 function hmacSha256(keyStr, dataStr) {
     const key = strToBytes(keyStr);
     const data = strToBytes(dataStr);
+
     let K = key;
-    if (K.length > 64) K = sha256Uint8(K);
-    else if (K.length < 64) {
+    if (K.length > 64) {
+        K = sha256Uint8(K);
+    } else if (K.length < 64) {
         const pad = new Uint8Array(64);
         pad.set(K);
         K = pad;
     }
+
     const iPad = new Uint8Array(64), oPad = new Uint8Array(64);
     for (let i = 0; i < 64; i++) {
         iPad[i] = K[i] ^ 0x36;
         oPad[i] = K[i] ^ 0x5c;
     }
+
     const inner = new Uint8Array(64 + data.length);
     inner.set(iPad);
     inner.set(data, 64);
     const innerHash = sha256Uint8(inner);
+
     const outer = new Uint8Array(64 + 32);
     outer.set(oPad);
     outer.set(innerHash, 64);
@@ -113,7 +190,6 @@ function hmacSha256Hex(keyStr, dataStr) {
     return bytesToHex(hmacSha256(keyStr, dataStr));
 }
 
-// 微信读书登录签名用的固定 S-Box
 const WE_READ_TABLE_HEX = "34ca55401db693c63130293532a7b811c2b516fa8bb124a4109004e908f83b8a9c8c44f9bc5c69e2a1dad2d37589f71e2d5056d77253bf22fb200f012e45876e6648f2e0cdfe67a943f49451cea54aee13268eccaa33145d0e39bbcf912b814dea99ec1a2c85c5d936744b18e1f13d9d419fb4170dd64cbedcaf972877f062ff71c1c8278f6c68a89be6591c1b1209984e3f063700ba1f0a192fc9d5d057496ffd25e4610c42cb96645fdbad60238d9a6dc3c45e3eb9926abd5b077f7695ed4fab847a80e778c7e5eb73836bfc38467d4765b352633a05d1efa3a6de9e3c02aeb27ba0f6f32ac0ac86035a540bf582d47ee3dfb0d8dd21e87c88a2795870b715";
 const WE_READ_TABLE = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
@@ -123,7 +199,9 @@ for (let i = 0; i < 256; i++) {
 function subBytes(str) {
     const b = strToBytes(str);
     const out = new Uint8Array(b.length);
-    for (let i = 0; i < b.length; i++) out[i] = WE_READ_TABLE[b[i]];
+    for (let i = 0; i < b.length; i++) {
+        out[i] = WE_READ_TABLE[b[i]];
+    }
     return out;
 }
 
@@ -147,7 +225,9 @@ function xorSumBytes(arr) {
 
 function compareByteArrays(a, b) {
     const len = Math.min(a.length, b.length);
-    for (let i = 0; i < len; i++) if (a[i] !== b[i]) return a[i] - b[i];
+    for (let i = 0; i < len; i++) {
+        if (a[i] !== b[i]) return a[i] - b[i];
+    }
     return a.length - b.length;
 }
 
@@ -155,25 +235,35 @@ function computeLoginSignature(refreshToken, deviceId, body) {
     let random = body.random;
     let ts = body.timestamp;
     let logoToken = "5ecdcfd7f";
+
     const s0 = subBytes(String(ts));
     const s1 = subBytes(String(random));
     const s2 = subBytes(logoToken);
     const s3 = subBytes(deviceId);
     const s4 = strToBytes("5a6f1");
     const s5 = subBytes(refreshToken);
+
     const list = [s0, s1, s2, s3, s4, s5];
     list.sort(compareByteArrays);
+
     let totalLen = 0;
     for (let i = 0; i < list.length; i++) totalLen += list[i].length;
     const concat = new Uint8Array(totalLen);
     let off = 0;
-    for (let i = 0; i < list.length; i++) { concat.set(list[i], off); off += list[i].length; }
+    for (let i = 0; i < list.length; i++) {
+        concat.set(list[i], off);
+        off += list[i].length;
+    }
+
     const shift1 = xorSumBytes(concat) % 11;
     const rot1 = simRotateBytes(concat, shift1);
+
     const hash1Hex = bytesToHex(sha256Uint8(rot1));
     const hex1Ascii = strToBytes(hash1Hex);
+
     const shift2 = xorSumBytes(hex1Ascii) % 11;
     const rot2 = simRotateBytes(hex1Ascii, shift2);
+
     return bytesToHex(sha256Uint8(rot2));
 }
 
@@ -186,23 +276,21 @@ function getHeader(headers, name) {
 }
 
 function getAuth() {
-    let data = $persistentStore.read(AUTH_KEY);
+    let data = $.getdata(AUTH_KEY);
     if (!data) return null;
-    try { return JSON.parse(data); } catch (e) { return null; }
+    try {
+        return JSON.parse(data);
+    } catch (e) {
+        return null;
+    }
 }
 
-function parseArgument(arg) {
-    if (typeof arg === "object") return arg;
-    let obj = {};
-    if (typeof arg === "string" && arg) {
-        arg.split("&").forEach(pair => {
-            let eq = pair.indexOf("=");
-            if (eq > 0) {
-                obj[decodeURIComponent(pair.slice(0, eq))] = decodeURIComponent(pair.slice(eq + 1));
-            }
-        });
-    }
-    return obj;
+// QX 没有 $argument，奖励偏好改从持久化键读取
+function getPreferCoin() {
+    let v = $.getdata("prefer_coin");
+    if (v === null || v === undefined || v === "") v = $.getdata("weread_prefer_coin");
+    if (v === null || v === undefined || v === "") v = PREFER_COIN_DEFAULT;
+    return v;
 }
 
 function getHeaders(a) {
@@ -215,88 +303,116 @@ function getHeaders(a) {
         "v": a.basever || "",
         "vid": a.vid
     };
+    // skey 可选：方案 C（vid 长期有效，部分接口不校验 skey）
     if (a.skey) h.skey = a.skey;
     return h;
 }
 
 function encode(obj) {
     let str = JSON.stringify(obj);
-    if (typeof $base64 !== "undefined") return $base64.encode(str);
-    return str;
+    return USE_BASE64_BODY ? b64EncodeBytes(strToBytes(str)) : str;
 }
 
 function decode(str) {
     if (!str) return null;
-    try { return JSON.parse(str); } catch (e) { }
     try {
-        if (typeof $base64 !== "undefined") return JSON.parse($base64.decode(str));
+        return JSON.parse(str);
+    } catch (e) { }
+    try {
+        return JSON.parse(bytesToStr(b64DecodeToBytes(str)));
     } catch (e) { }
     return null;
 }
 
+// QX 版请求：$httpClient.post(...) → $task.fetch(...)
 function post(url, body, headers) {
-    return new Promise((resolve, reject) => {
-        $httpClient.post({
-            url,
-            headers,
-            body,
-            timeout: 10000
-        }, (err, res, data) => {
-            if (err) reject(err);
-            else resolve({ status: res.status, body: data });
-        });
+    return $task.fetch({
+        url: url,
+        method: "POST",
+        headers: headers,
+        body: body,
+        timeout: 10000
+    }).then(function (res) {
+        return {
+            status: res.statusCode,
+            body: res.body,
+            headers: res.headers || {}
+        };
+    }).catch(function (err) {
+        $.log("[WeRead] 请求异常: " + String(err && err.error ? err.error : err));
+        return { status: 0, body: "", headers: {} };
     });
 }
 
-// 方案 B：网页版 renewal 续期 wr_skey（翻牌用，已知不可行，保留作死代码）
+// 方案 B：通过网页版 /web/login/renewal 自动续期 wr_skey
+// 仅用于 weread.qq.com H5 翻牌 Cookie，不回写 App API 的 skey。
+// ⚠️ 死代码 — 2026-08-23 诊断确认不可行：App skey ≠ 网页 wr_skey（b1523e1），
+// 且 /web/login/renewal 对任何 Cookie 均返回 -2013 params error，无法续期。
+// 翻牌 wr_skey 失效的唯一恢复途径：用户重新打开翻牌页面触发 Cookie 捕获。
 async function tryWebRenewal(auth) {
     let wrVid = auth.wrVid || auth.vid || "";
     let wrSkey = auth.wrSkey || auth.skey || "";
-    if (!wrVid || !wrSkey) { $log("[WeRead] renewal 跳过：无 wr_vid/wr_skey"); return null; }
-    $log("[WeRead] 尝试网页版 renewal 续期 skey... (wrVid=" + String(wrVid).slice(0, 8) + "...)");
-    return new Promise((resolve) => {
-        $httpClient.post({
-            url: "https://weread.qq.com/web/login/renewal",
-            headers: {
-                "User-Agent": auth.flipUa || auth.ua || "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15",
-                "Content-Type": "application/json",
-                "Origin": "https://weread.qq.com",
-                "Referer": "https://weread.qq.com/",
-                "Cookie": "wr_skey=" + wrSkey + "; wr_vid=" + wrVid
-            },
-            body: JSON.stringify({ "rq": "%2Fweb%2Fbook%2Fread", "ql": false }),
-            timeout: 10000
-        }, (err, res, data) => {
-            if (err) { $log("[WeRead] renewal 请求失败: " + String(err)); resolve(null); return; }
-            $log("[WeRead] renewal HTTP " + res.status);
-            if (res.status !== 200) { $log("[WeRead] renewal 非 200，skey 可能已彻底失效"); resolve(null); return; }
-            let setCookie = "";
-            if (res.headers) {
-                let sc = res.headers["Set-Cookie"] || res.headers["set-cookie"] || "";
-                if (Array.isArray(sc)) setCookie = sc.join("; "); else setCookie = String(sc);
-            }
-            let newSkey = "";
-            setCookie.split(/;|,/).forEach(part => {
-                part = part.trim();
-                if (part.startsWith("wr_skey=")) newSkey = decodeURIComponent(part.substring("wr_skey=".length));
-            });
-            if (newSkey) {
-                $log("[WeRead] renewal 成功(Set-Cookie): 新 wr_skey=" + newSkey.slice(0, 8) + "...");
-                auth.wrSkey = newSkey; auth.webRenewTime = Date.now();
-                $persistentStore.write(JSON.stringify(auth), AUTH_KEY);
-                resolve(auth);
-            } else {
-                let bodyData = null; try { bodyData = JSON.parse(data); } catch (e) { }
-                if (bodyData && (bodyData.skey || bodyData.wr_skey)) {
-                    let sk = bodyData.skey || bodyData.wr_skey;
-                    $log("[WeRead] renewal 成功(body): 新 skey=" + String(sk).slice(0, 8) + "...");
-                    auth.wrSkey = sk; auth.webRenewTime = Date.now();
-                    $persistentStore.write(JSON.stringify(auth), AUTH_KEY);
-                    resolve(auth);
-                } else { $log("[WeRead] renewal: 响应中未找到新 skey"); resolve(null); }
-            }
-        });
+
+    if (!wrVid || !wrSkey) {
+        $.log("[WeRead] renewal 跳过：无 wr_vid/wr_skey");
+        return null;
+    }
+
+    $.log("[WeRead] 尝试网页版 renewal 续期 skey... (wrVid=" + String(wrVid).slice(0, 8) + "...)");
+
+    let res = await post(
+        "https://weread.qq.com/web/login/renewal",
+        JSON.stringify({ "rq": "%2Fweb%2Fbook%2Fread", "ql": false }),
+        {
+            "User-Agent": auth.flipUa || auth.ua || "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15",
+            "Content-Type": "application/json",
+            "Origin": "https://weread.qq.com",
+            "Referer": "https://weread.qq.com/",
+            "Cookie": "wr_skey=" + wrSkey + "; wr_vid=" + wrVid
+        }
+    );
+
+    $.log("[WeRead] renewal HTTP " + res.status);
+
+    if (res.status !== 200) {
+        $.log("[WeRead] renewal 非 200，skey 可能已彻底失效");
+        return null;
+    }
+
+    // 从 Set-Cookie 响应头提取新的 wr_skey
+    let setCookie = getHeader(res.headers, "Set-Cookie") || "";
+    if (Array.isArray(setCookie)) setCookie = setCookie.join("; ");
+    else setCookie = String(setCookie);
+
+    let newSkey = "";
+    setCookie.split(/;|,/).forEach(function (part) {
+        part = part.trim();
+        if (part.indexOf("wr_skey=") === 0) {
+            newSkey = decodeURIComponent(part.substring("wr_skey=".length));
+        }
     });
+
+    if (newSkey) {
+        $.log("[WeRead] renewal 成功(Set-Cookie): 新 wr_skey=" + newSkey.slice(0, 8) + "...");
+        auth.wrSkey = newSkey;
+        auth.webRenewTime = Date.now();
+        $.setdata(JSON.stringify(auth), AUTH_KEY);
+        return auth;
+    }
+
+    // 也许新 skey 在 response body 里（网页版可能不走 Set-Cookie）
+    let bodyData = decode(res.body);
+    if (bodyData && (bodyData.skey || bodyData.wr_skey)) {
+        let sk = bodyData.skey || bodyData.wr_skey;
+        $.log("[WeRead] renewal 成功(body): 新 skey=" + String(sk).slice(0, 8) + "...");
+        auth.wrSkey = sk;
+        auth.webRenewTime = Date.now();
+        $.setdata(JSON.stringify(auth), AUTH_KEY);
+        return auth;
+    }
+
+    $.log("[WeRead] renewal: 响应中未找到新 skey, body=" + String(res.body).slice(0, 100));
+    return null;
 }
 
 function describeChoice(choice, resp) {
@@ -320,37 +436,51 @@ function describeChoice(choice, resp) {
 function resolvePreferCoin(rawPrefer) {
     let s = String(rawPrefer || "").trim();
     s = s.replace(/^(select|input|switch),/i, "").trim();
-    let preferCoin = true;
-    if (s === "1" || s === "false" || s === "card") preferCoin = false;
-    return { raw: rawPrefer, preferCoin: preferCoin, firstType: preferCoin ? 2 : 1, secondType: preferCoin ? 1 : 2 };
+
+    let preferCoin = true; // 默认 2 优先书币
+    if (s === "1" || s === "false" || s === "card") {
+        preferCoin = false; // 1 优先体验卡
+    }
+    return {
+        raw: rawPrefer,
+        preferCoin: preferCoin,
+        firstType: preferCoin ? 2 : 1,
+        secondType: preferCoin ? 1 : 2
+    };
+}
+
+function queryBody() {
+    return encode({
+        awardLevelId: 0,
+        unread: 1,
+        isExchangeAward: 0,
+        pf: PF,
+        awardChoiceType: 0
+    });
 }
 
 async function runClaim() {
+
     let auth = getAuth();
+
     if (!auth) {
-        $notification.post("WeRead · 每日签到", "没有认证", "请打开微信读书刷新一次");
+        $.msg("WeRead · 每日签到", "没有认证", "请打开微信读书刷新一次");
         return;
     }
-    $log("[WeRead] 当前偏好设置: " + ($persistentStore.read("prefer_coin") || "未设置(默认书币)"));
 
-    let probe = await post(
-        API + "/weekly/exchange",
-        encode({ awardLevelId: 0, unread: 1, isExchangeAward: 0, pf: PF, awardChoiceType: 0 }),
-        getHeaders(auth)
-    );
+    // 快速检测 skey 是否有效：先发一个查询请求
+    let probe = await post(API + "/weekly/exchange", queryBody(), getHeaders(auth));
 
     if (probe.status === 401 || probe.status === 499) {
+        // 先尝试通过 /login 自动换票刷新
+        $.log("[WeRead] 401 — skey 已过期，尝试通过 /login 自动换票刷新...");
         if (auth.refreshToken && auth.deviceId) {
             let refreshedAuth = await tryRefreshLogin(auth);
             if (refreshedAuth && refreshedAuth.skey) {
                 auth = refreshedAuth;
-                let probeRefresh = await post(
-                    API + "/weekly/exchange",
-                    encode({ awardLevelId: 0, unread: 1, isExchangeAward: 0, pf: PF, awardChoiceType: 0 }),
-                    getHeaders(auth)
-                );
+                let probeRefresh = await post(API + "/weekly/exchange", queryBody(), getHeaders(auth));
                 if (probeRefresh.status === 200) {
-                    $log("[WeRead] /login 刷新后请求成功！");
+                    $.log("[WeRead] /login 刷新后请求成功！");
                     return await runClaimWithAuth(auth, probeRefresh.body);
                 }
             }
@@ -358,213 +488,294 @@ async function runClaim() {
     }
 
     if (probe.status === 401 || probe.status === 499) {
-        $log("[WeRead] 401 — skey 已过期，尝试不带 skey 请求（vid 长期有效）...");
+        // 方案 C：skey 已过期，但 vid 长期有效——尝试不带 skey 重新请求
+        $.log("[WeRead] 401 — skey 已过期，尝试不带 skey 请求（vid 长期有效）...");
         let noSkeyAuth = JSON.parse(JSON.stringify(auth));
         delete noSkeyAuth.skey;
-        let probe2 = await post(
-            API + "/weekly/exchange",
-            encode({ awardLevelId: 0, unread: 1, isExchangeAward: 0, pf: PF, awardChoiceType: 0 }),
-            getHeaders(noSkeyAuth)
-        );
+        let probe2 = await post(API + "/weekly/exchange", queryBody(), getHeaders(noSkeyAuth));
+
         if (probe2.status === 200) {
-            $log("[WeRead] 不带 skey 请求成功，vid 仍然有效");
+            $.log("[WeRead] 不带 skey 请求成功，vid 仍然有效");
             return await runClaimWithAuth(noSkeyAuth, probe2.body);
         }
-        $notification.post("WeRead", "认证已过期", "vid/skey 已失效，请重新打开微信读书 App 刷新认证后再试");
-        $persistentStore.write("", AUTH_KEY);
+
+        // 方案 D：vid/skey 均失效，通知用户手动刷新
+        $.msg("WeRead", "认证已过期", "vid/skey 已失效，请重新打开微信读书 App 刷新认证后再试");
+        $.setdata("", AUTH_KEY);
         return;
     }
 
     if (probe.status !== 200) {
-        $notification.post("WeRead", "请求失败", "HTTP " + probe.status);
+        $.msg("WeRead", "请求失败", "HTTP " + probe.status);
         return;
     }
 
     return await runClaimWithAuth(auth, probe.body);
 }
 
+// Core claim logic, given valid auth and optional cached query result
 async function runClaimWithAuth(auth, cachedBody) {
-    let data;
-    let queryBody = cachedBody;
 
-    if (!cachedBody) {
-        let result = await post(
-            API + "/weekly/exchange",
-            encode({ awardLevelId: 0, unread: 1, isExchangeAward: 0, pf: PF, awardChoiceType: 0 }),
-            getHeaders(auth)
-        );
+    let queryBodyText = cachedBody;
+
+    if (!queryBodyText) {
+        let result = await post(API + "/weekly/exchange", queryBody(), getHeaders(auth));
+
         if (result.status === 401 || result.status === 499) {
-            $log("[WeRead] query 401 — 尝试通过 /login 自动换票刷新...");
+            $.log("[WeRead] query 401 — 尝试通过 /login 自动换票刷新...");
             if (auth.refreshToken && auth.deviceId) {
                 let refreshedAuth = await tryRefreshLogin(auth);
                 if (refreshedAuth && refreshedAuth.skey) {
                     auth = refreshedAuth;
-                    result = await post(
-                        API + "/weekly/exchange",
-                        encode({ awardLevelId: 0, unread: 1, isExchangeAward: 0, pf: PF, awardChoiceType: 0 }),
-                        getHeaders(auth)
-                    );
+                    result = await post(API + "/weekly/exchange", queryBody(), getHeaders(auth));
                 }
             }
         }
+
         if (result.status === 401 || result.status === 499) {
-            $log("[WeRead] query 401 — 尝试不带 skey 请求...");
+            // 方案 C：尝试不带 skey 查询
+            $.log("[WeRead] query 401 — 尝试不带 skey 请求...");
             delete auth.skey;
-            let r1 = await post(
-                API + "/weekly/exchange",
-                encode({ awardLevelId: 0, unread: 1, isExchangeAward: 0, pf: PF, awardChoiceType: 0 }),
-                getHeaders(auth)
-            );
-            if (r1.status === 200) queryBody = r1.body;
-            else {
-                $notification.post("WeRead", "认证已过期", "vid/skey 已失效，请重新打开微信读书 App 刷新认证后再试");
-                $persistentStore.write("", AUTH_KEY);
+            let r1 = await post(API + "/weekly/exchange", queryBody(), getHeaders(auth));
+            if (r1.status === 200) {
+                queryBodyText = r1.body;
+            } else {
+                $.msg("WeRead", "认证已过期", "vid/skey 已失效，请重新打开微信读书 App 刷新认证后再试");
+                $.setdata("", AUTH_KEY);
                 return;
             }
         }
-        if (result.status !== 200) {
-            $notification.post("WeRead", "请求失败", "HTTP " + result.status);
-            return;
+
+        if (!queryBodyText) {
+            if (result.status !== 200) {
+                $.msg("WeRead", "请求失败", "HTTP " + result.status);
+                return;
+            }
+            queryBodyText = result.body;
         }
-        queryBody = result.body;
     }
 
-    data = decode(queryBody);
-    if (!data) { $notification.post("WeRead", "解析失败", queryBody.slice(0, 100)); return; }
+    let data = decode(queryBodyText);
+
+    if (!data) {
+        $.msg("WeRead", "解析失败", String(queryBodyText).slice(0, 100));
+        return;
+    }
 
     let awards = [];
-    if (data.readtimeAwards) data.readtimeAwards.forEach(a => { a._src = "阅读时长"; awards.push(a); });
-    if (data.readdayAwards) data.readdayAwards.forEach(a => { a._src = "阅读天数"; awards.push(a); });
+
+    if (data.readtimeAwards)
+        data.readtimeAwards.forEach(a => { a._src = "阅读时长"; awards.push(a); });
+
+    if (data.readdayAwards)
+        data.readdayAwards.forEach(a => { a._src = "阅读天数"; awards.push(a); });
 
     let count = 0;
     let details = [];
 
-    // 读取偏好：$argument 传入的 prefer_coin 会被 parseArgument 解析并存入持久化存储
-    let prefer = resolvePreferCoin($persistentStore.read("prefer_coin"));
+    // 读取奖励偏好（QX：从持久化键 prefer_coin 读）
+    let prefer = resolvePreferCoin(getPreferCoin());
     let firstType = Number(prefer.firstType);
     let secondType = Number(prefer.secondType);
     let preferDesc = prefer.preferCoin ? "优先书币" : "优先体验卡";
-    $log("[WeRead] 奖励偏好: " + preferDesc + " (firstType=" + firstType + ")");
+    $.log("[WeRead] 奖励偏好: " + preferDesc + " (firstType=" + firstType + ", 原始配置=" + String(prefer.raw) + ")");
 
     let readingTimeSec = data.readingTime || 0;
     let readingMin = Math.floor(readingTimeSec / 60);
     let readingDay = data.readingDay || 0;
-    $log(`[WeRead] 本周阅读统计: 时长 ${readingMin} 分钟, 天数 ${readingDay} 天`);
+    $.log("[WeRead] 本周阅读统计: 时长 " + readingMin + " 分钟 (" + readingTimeSec + " 秒), 天数 " + readingDay + " 天");
 
     for (let item of awards) {
         let levelDesc = item.awardLevelDesc || ("档位 " + item.awardLevelId);
-        if (item.awardStatus === 0) { $log(`[WeRead] ${item._src} [${levelDesc}]: 尚未达标`); continue; }
-        if (item.awardStatus === 2) { $log(`[WeRead] ${item._src} [${levelDesc}]: 已领取`); continue; }
-        if (item.awardStatus !== 1) { $log(`[WeRead] ${item._src} [${levelDesc}]: 状态未知`); continue; }
+        if (item.awardStatus === 0) {
+            $.log("[WeRead] " + item._src + " [" + levelDesc + "]: 尚未达标 (" + (item.awardStatusDesc || "未达标") + ")");
+            continue;
+        }
+        if (item.awardStatus === 2) {
+            $.log("[WeRead] " + item._src + " [" + levelDesc + "]: 今日/本周已领取");
+            continue;
+        }
+        if (item.awardStatus !== 1) {
+            $.log("[WeRead] " + item._src + " [" + levelDesc + "]: 状态未知 (status=" + item.awardStatus + ")");
+            continue;
+        }
 
         let choices = item.awardChoices || [];
-        let choice = choices.find(x => Number(x.choiceType) === firstType && Number(x.canChoice) === 1)
-                    || choices.find(x => Number(x.choiceType) === secondType && Number(x.canChoice) === 1);
-        if (!choice) { $log(`[WeRead] ${item._src} [${levelDesc}]: 未找到可用奖励`); continue; }
+        let choice =
+            choices.find(x => Number(x.choiceType) === firstType && Number(x.canChoice) === 1)
+            ||
+            choices.find(x => Number(x.choiceType) === secondType && Number(x.canChoice) === 1);
+
+        if (!choice) {
+            $.log("[WeRead] " + item._src + " [" + levelDesc + "]: 未找到可用奖励选项");
+            continue;
+        }
 
         let targetName = choice.choiceType === 1 ? "体验卡" : "书币";
-        $log(`[WeRead] ${item._src} [${levelDesc}]: 已达标！领取 ${targetName}...`);
+        $.log("[WeRead] " + item._src + " [" + levelDesc + "]: 已达标！正在领取 " + targetName + " (awardChoiceType=" + choice.choiceType + ")...");
 
-        let r = await post(
-            API + "/weekly/exchange",
-            encode({ unread: 1, awardChoiceType: choice.choiceType, awardLevelId: item.awardLevelId, isExchangeAward: 1, pf: PF }),
-            getHeaders(auth)
-        );
+        let claimBody = encode({
+            unread: 1,
+            awardChoiceType: choice.choiceType,
+            awardLevelId: item.awardLevelId,
+            isExchangeAward: 1,
+            pf: PF
+        });
+
+        let r = await post(API + "/weekly/exchange", claimBody, getHeaders(auth));
 
         if (r.status === 401 || r.status === 499) {
-            $log("[WeRead] claim 401 — 尝试 /login 刷新重试...");
+            $.log("[WeRead] claim 401 — 尝试通过 /login 自动换票刷新并重试...");
             if (auth.refreshToken && auth.deviceId) {
                 let refreshedAuth = await tryRefreshLogin(auth);
                 if (refreshedAuth && refreshedAuth.skey) {
                     auth = refreshedAuth;
-                    r = await post(
-                        API + "/weekly/exchange",
-                        encode({ unread: 1, awardChoiceType: choice.choiceType, awardLevelId: item.awardLevelId, isExchangeAward: 1, pf: PF }),
-                        getHeaders(auth)
-                    );
+                    r = await post(API + "/weekly/exchange", claimBody, getHeaders(auth));
                 }
             }
         }
 
         if (r.status === 401 || r.status === 499) {
-            $log("[WeRead] claim 401 — 尝试不带 skey 重新领取...");
+            $.log("[WeRead] claim 401 — 尝试不带 skey 重新领取...");
             delete auth.skey;
-            let r2 = await post(
-                API + "/weekly/exchange",
-                encode({ unread: 1, awardChoiceType: choice.choiceType, awardLevelId: item.awardLevelId, isExchangeAward: 1, pf: PF }),
-                getHeaders(auth)
-            );
-            if (r2.status === 200) { count++; details.push((item._src || "奖励") + "·" + describeChoice(choice, r2)); continue; }
-            $notification.post("WeRead · 每日签到", "认证已过期", "vid/skey 已失效，请重新打开微信读书 App 刷新认证后再试");
-            $persistentStore.write("", AUTH_KEY);
+            let r2 = await post(API + "/weekly/exchange", claimBody, getHeaders(auth));
+
+            if (r2.status === 200) {
+                count++;
+                details.push((item._src || "奖励") + "·" + describeChoice(choice, r2));
+                continue;
+            }
+
+            $.msg("WeRead · 每日签到", "认证已过期", "vid/skey 已失效，请重新打开微信读书 App 刷新认证后再试");
+            $.setdata("", AUTH_KEY);
             return;
         }
 
-        if (r.status === 200) { count++; details.push((item._src || "奖励") + "·" + describeChoice(choice, r)); }
+        if (r.status === 200) {
+            count++;
+            details.push((item._src || "奖励") + "·" + describeChoice(choice, r));
+        }
     }
 
     if (count > 0) {
-        $notification.post("WeRead · 每日签到", "领取完成", "成功领取 " + count + " 个奖励\n" + details.join("、"));
+        $.msg("WeRead · 每日签到", "领取完成", "成功领取 " + count + " 个奖励\n" + details.join("、"));
     } else {
-        $notification.post("WeRead · 每日签到", "暂无达标奖励", `本周累计阅读 ${readingMin} 分钟，${readingDay} 天\n尚未达到新的领取门槛`);
+        $.msg("WeRead · 每日签到", "暂无达标奖励", "本周累计阅读 " + readingMin + " 分钟，" + readingDay + " 天\n尚未达到新的领取门槛，请阅读达标后再来领取~");
     }
 }
 
+// Try to refresh vid/skey and wr_vid/wr_skey via /login using saved refreshToken + deviceId
 async function tryRefreshLogin(auth) {
     if (!auth || !auth.refreshToken || !auth.deviceId) {
-        $log("[WeRead] /login 刷新跳过：缺少 refreshToken 或 deviceId");
+        $.log("[WeRead] /login 刷新跳过：缺少 refreshToken 或 deviceId");
         return null;
     }
+
     let ts = Math.floor(Date.now() / 1000);
     let random = Math.floor(Math.random() * 999999999);
-    let sig = computeLoginSignature(auth.refreshToken, auth.deviceId, { random, timestamp: ts });
+    let sig = computeLoginSignature(auth.refreshToken, auth.deviceId, { random: random, timestamp: ts });
+
     let body = {
-        random, deviceId: auth.deviceId, refCgi: "", deviceName: auth.deviceName || "iPhone",
-        signature: sig, refreshToken: auth.refreshToken, wxToken: 1, timestamp: ts,
-        inBackground: 0, deviceToken: auth.deviceToken || ""
+        random: random,
+        deviceId: auth.deviceId,
+        refCgi: "",
+        deviceName: auth.deviceName || "iPhone",
+        signature: sig,
+        refreshToken: auth.refreshToken,
+        wxToken: 1,
+        timestamp: ts,
+        inBackground: 0,
+        deviceToken: auth.deviceToken || ""
     };
-    $log("[WeRead] 发起 /login 自动换票刷新 (ts=" + ts + ", sig=" + sig.slice(0, 10) + "...)...");
+
+    $.log("[WeRead] 发起 /login 自动换票刷新 (ts=" + ts + ", rand=" + random + ", sig=" + sig.slice(0, 10) + "...)...");
+
     let r = await post(
         API + "/login",
         encode(body),
-        { "Content-Type": "application/json", "Accept": "*/*", "User-Agent": auth.ua || "WeRead/10.2.1 (iPhone; iOS 26.6.1; Scale/3.00)", "channelid": auth.channelid || "AppStore", "basever": auth.basever || "10.2.1", "v": auth.basever || "10.2.1" }
+        {
+            "Content-Type": "application/json",
+            "Accept": "*/*",
+            "User-Agent": auth.ua || "WeRead/10.2.1 (iPhone; iOS 26.6.1; Scale/3.00)",
+            "channelid": auth.channelid || "AppStore",
+            "basever": auth.basever || "10.2.1",
+            "v": auth.basever || "10.2.1"
+        }
     );
-    if (r.status !== 200) { $log("[WeRead] /login 刷新失败 HTTP " + r.status); return null; }
-    let loginData = decode(r.body);
-    if (!loginData || !loginData.vid || !loginData.skey) { $log("[WeRead] /login 响应解析失败"); return null; }
 
+    if (r.status !== 200) {
+        $.log("[WeRead] /login 刷新失败 HTTP " + r.status + ": " + String(r.body || "").slice(0, 100));
+        return null;
+    }
+
+    let loginData = decode(r.body);
+    if (!loginData || !loginData.vid || !loginData.skey) {
+        $.log("[WeRead] /login 响应解析失败或缺少关键字段: " + String(r.body || "").slice(0, 150));
+        return null;
+    }
+
+    // 关键突破：/login 返回的 accessToken 即为 H5 翻牌所用的 wr_skey！
     let newAuth = {
-        vid: String(loginData.vid), skey: loginData.skey,
+        vid: String(loginData.vid),
+        skey: loginData.skey,
         accessToken: loginData.accessToken || auth.accessToken || "",
         refreshToken: loginData.refreshToken || auth.refreshToken,
-        deviceId: auth.deviceId, deviceName: auth.deviceName || "iPhone",
-        deviceToken: auth.deviceToken || "", openId: loginData.openId || auth.openId,
-        basever: auth.basever || "10.2.1", channelid: auth.channelid || "AppStore",
+        deviceId: auth.deviceId,
+        deviceName: auth.deviceName || "iPhone",
+        deviceToken: auth.deviceToken || "",
+        openId: loginData.openId || auth.openId,
+        basever: auth.basever || "10.2.1",
+        channelid: auth.channelid || "AppStore",
         ua: auth.ua || "WeRead/10.2.1 (iPhone; iOS 26.6.1; Scale/3.00)",
-        wrVid: String(loginData.vid), wrSkey: loginData.accessToken || loginData.skey,
+        wrVid: String(loginData.vid),
+        wrSkey: loginData.accessToken || loginData.skey,
         flipUa: auth.flipUa || "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15",
         authTime: Date.now()
     };
-    $persistentStore.write(JSON.stringify(newAuth), AUTH_KEY);
-    $log("[WeRead] /login 全自动刷新成功！vid=" + newAuth.vid.slice(0, 8) + "..., wrSkey=" + (newAuth.wrSkey ? "已同步" : "无"));
+
+    $.setdata(JSON.stringify(newAuth), AUTH_KEY);
+    $.log("[WeRead] /login 全自动刷新成功！vid=" + newAuth.vid.slice(0, 8) + "..., wrSkey=" + (newAuth.wrSkey ? "已同步" : "无"));
     return newAuth;
 }
 
-// 解析 $argument 并持久化 prefer_coin（QX task_local 参数通过 $argument 传入）
-(function parseAndStorePrefs() {
-    if (typeof $argument !== "undefined" && $argument) {
-        let obj = parseArgument($argument);
-        if (obj.prefer_coin !== undefined) {
-            $persistentStore.write(String(obj.prefer_coin), "prefer_coin");
-            $log("[WeRead] 已持久化偏好: prefer_coin=" + obj.prefer_coin);
-        }
-    }
-})();
+// ---------------- Quantumult X 环境适配 ----------------
+function Env(name) {
+    this.name = name;
 
-// 主入口
-async function main() {
-    try { await runClaim(); } catch (e) { $notification.post("WeRead · 每日签到", "执行异常", String(e)); }
-    $done({});
+    this.getdata = function (k) {
+        if (typeof $prefs !== "undefined" && $prefs.valueForKey) {
+            return $prefs.valueForKey(k);
+        }
+        return null;
+    };
+
+    this.setdata = function (v, k) {
+        if (typeof $prefs !== "undefined" && $prefs.setValueForKey) {
+            return $prefs.setValueForKey(v, k);
+        }
+        return false;
+    };
+
+    this.msg = function (t, s, b) {
+        if (typeof $notify !== "undefined") {
+            $notify(t, s, b);
+        } else if (typeof $notification !== "undefined") {
+            $notification.post(t, s, b);
+        }
+    };
+
+    this.log = function () {
+        console.log.apply(console, arguments);
+    };
 }
 
-if (typeof module === "undefined" || !module.exports) { main(); }
+const $ = new Env("WeRead · 每日签到");
+
+(async function main() {
+    try {
+        await runClaim();
+    } catch (e) {
+        $.msg("WeRead · 每日签到", "执行异常", String(e));
+    }
+    $done({});
+})();
