@@ -38,7 +38,6 @@
 {#ikuuu#} host, ikuuu.top, direct
 {#DNSForge#} host, adguardhome.lv10.ren, direct
 {#放行QQ音乐统计直连#}host-suffix,stat.y.qq.com,direct
-{#OpenRouterAI聚合#}host-suffix, openrouter.ai, direct
 {#豆包直连#}host,downloaddispatch.itunes.apple.com,direct
 {#网上国网#}host-suffix,sgcc.com.CN,direct
 {#人机验证#}host-suffix,challenges.cloudflare.com,direct
