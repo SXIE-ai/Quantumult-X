@@ -22,7 +22,6 @@
 {"name":"boxjs.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/BOXJS.png"},
 {"name":"guanggaopingtailanjueqi.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/guanggaopingtailanjieqi.PNG"},
 {"name":"HTTPDNSlanjieqi.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/HTTPDNS%20%20lanjieqi.PNG"},
-{"name":"jianpianyingshi.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/jianpianyingshi.PNG"},
 {"name":"weixin.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/weixin.PNG"},
 {"name":"QQ.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/QQ.PNG"},
 {"name":"DeepSeek.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/DeepSeek.PNG"},
@@ -81,5 +80,6 @@
 {"name":"jd.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/plugins/icon/jd.PNGG"},
 
 
+{"name":"jianpianyingshi.png","url":"https://raw.githubusercontent.com/SXIE-ai/Quantumult-X/refs/heads/main/icon/jianpianyingshi.png"},
   ]
 }
