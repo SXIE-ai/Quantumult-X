@@ -1,15 +1,15 @@
 [Rule]
 
 ; 涩涩
-{#黄果短剧#}host-suffix, qnlycc.cn, 规则时延优选
-{#MissAV下载#}host-suffix, surrit.com, 规则时延优选
-{#AV01下载#}host-suffix, iw01.xyz, 规则时延优选
-{#AVDB下载#}host-suffix, helvid.com, 规则时延优选
+{#黄果短剧#} host-suffix, qnlycc.cn, 规则时延优选
+{#MissAV下载#} host-suffix, surrit.com, 规则时延优选
+{#AV01下载#} host-suffix, iw01.xyz, 规则时延优选
+{#AVDB下载#} host-suffix, helvid.com, 规则时延优选
 {#糖心下载#} host-suffix, srslpoh.cn, 规则时延优选
 {#糖心下载#} host-suffix, d22i72z1otaemb.cloudfront.net, 规则时延优选
-{#INSAV下载#}host, 46e9nz.mfpt8g.com, 规则时延优选
-{#INSAV下载#}host, static.worldstatic.com, 规则时延优选
-
+{#INSAV下载#} host, 46e9nz.mfpt8g.com, 规则时延优选
+{#INSAV下载#} host, static.worldstatic.com, 规则时延优选
+{#INSAV下载#} host-suffix,ut.lnh7.com,规则时延优选
 ; 代理
 {#红果短剧视频流#} host-suffix, qznovelvod.com, 规则时延优选
 {#红果短剧视频流#} host-suffix, manlaxycloud.com, 规则时延优选
@@ -53,9 +53,8 @@
 ; pear2 下载/订阅分发
 host-suffix, pear2.cc,日本时延优选
 ; javdb下载
-host-suffix, 029xxj.com,日本时延优选
-; INS AV 下载
-host-suffix,ut.lnh7.com,日本时延优选
+host-suffix, 029xxj.com,规则时延优选
+
 
 
 
