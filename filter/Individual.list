@@ -46,6 +46,7 @@
 {#CF优选直连#}host-suffix, ipapi.is, direct
 {#CF优选直连#}host-suffix, hidns.VIP, direct
 {#CF优选直连#}host-suffix, ns.psb.kdns.fr, direct
+{#iCloud开票直连#}host, icloud-efapiao.gzdata.com.cn, direct
 
 
 
