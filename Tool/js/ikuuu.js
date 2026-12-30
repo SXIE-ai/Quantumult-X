@@ -285,6 +285,49 @@
    * Quantumult X：$task.fetch 返回 Promise（成功体在 resp.body），这里包回回调形式；
    * Loon：直接用 $httpClient.get / post。
    */
+
+  /* ---------- Cookie 滚动续期（2026-12-31 加） ----------
+   * 每次请求后检查响应 Set-Cookie：服务器若下发新的会话 Cookie
+   * （expire_in 更晚），合并进本地存储，下次签到自动用新票。
+   * 服务器不下发则什么都不做，仍靠抓取重写 + 过期提醒兜底。 */
+  function harvestSetCookie(response) {
+    try {
+      var headers = (response && response.headers) || {};
+      var raw = "";
+      for (var k in headers) {
+        if (k.toLowerCase() === "set-cookie") { raw = headers[k]; break; }
+      }
+      if (!raw) return;
+      var text = Array.isArray(raw) ? raw.join("\n") : String(raw);
+      var skip = { expires:1, path:1, domain:1, "max-age":1, samesite:1, secure:1, httponly:1 };
+      var pairs = {};
+      var re = /(?:^|[\n,]\s*)([A-Za-z0-9_\-]+)=([^;,\n]*)/g;
+      var m;
+      while ((m = re.exec(text)) !== null) {
+        var name = m[1];
+        if (skip[name.toLowerCase()]) continue;
+        pairs[name] = m[2];
+      }
+      if (!pairs.expire_in && !pairs.key && !pairs.uid) return;
+      var oldExpire = parseExpireTs(cookie);
+      var newExpire = pairs.expire_in ? Math.floor(parseFloat(pairs.expire_in)) : 0;
+      if (newExpire && oldExpire && newExpire <= oldExpire) return;
+      var jar = {};
+      String(cookie || "").split(";").forEach(function (part) {
+        var i = part.indexOf("=");
+        if (i > 0) jar[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      });
+      for (var name2 in pairs) jar[name2] = pairs[name2];
+      var merged = Object.keys(jar).map(function (n) { return n + "=" + jar[n]; }).join("; ");
+      if (merged === cookie) return;
+      cookie = merged;
+      store.write(merged, COOKIE_KEY);
+      log("ok", "Cookie", "已滚动续期" + (newExpire ? "，新到期 " + formatTs(newExpire) : ""));
+    } catch (e) {
+      log("debug", "Cookie", "滚动续期检查失败", { error: String(e) });
+    }
+  }
+
   function httpRequest(method, url, headers, body, callback) {
     var started = Date.now();
     var tag = method + " " + String(url).replace(/^https?:\/\//, "");
@@ -300,6 +343,7 @@
           size: text.length,
           bodyHead: text.slice(0, 300)
         });
+        harvestSetCookie(resp || {});
         callback(null, resp || {}, text);
       }, function (err) {
         var msg = (err && (err.error || err.message)) ? (err.error || err.message) : String(err);
@@ -321,6 +365,7 @@
           bodyHead: text.slice(0, 300)
         });
       }
+      harvestSetCookie(response || {});
       callback(error, response, data);
     };
     if (method === "POST") {
