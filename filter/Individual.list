@@ -5,6 +5,9 @@
 {#MissAV下载#} host-suffix, surrit.com, 规则时延优选
 {#AV01下载#} host-suffix, iw01.xyz, 规则时延优选
 {#AVDB下载#} host-suffix, helvid.com, 规则时延优选
+{#javdb#} host-suffix, hnhr01.com, 规则时延优选
+{#javdb#} host-suffix, jav.app, 规则时延优选
+{#javdb#} host-suffix, 029xxj.com,规则时延优选
 {#糖心下载#} host-suffix, srslpoh.cn, 规则时延优选
 {#糖心下载#} host-suffix, d22i72z1otaemb.cloudfront.net, 规则时延优选
 {#INSAV下载#} host, 46e9nz.mfpt8g.com, 规则时延优选
@@ -53,8 +56,6 @@
 
 ; pear2 下载/订阅分发
 host-suffix, pear2.cc,日本时延优选
-; javdb下载
-host-suffix, 029xxj.com,规则时延优选
 
 
 
