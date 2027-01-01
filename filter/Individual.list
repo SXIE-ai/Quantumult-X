@@ -65,3 +65,6 @@ host-suffix, pear2.cc,日本时延优选
 host,tigerscos.babeshop.xyz,日本时延优选
 
 
+
+; 建行生活跳过代理检测
+{#建行生活#} host-suffix, yunbusiness.ccb.com, direct
