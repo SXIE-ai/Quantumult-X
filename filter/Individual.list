@@ -55,8 +55,6 @@
 {#建行生活#} host-suffix, ccb.com, direct
 {#建行生活#} host-suffix, ccb.cn, direct
 {#建行生活#} host-suffix, ccb.com.cn, direct
-; 农业银行
-{#农业银行#} host, msmp.abchina.com.cn, reject
 
 
 
