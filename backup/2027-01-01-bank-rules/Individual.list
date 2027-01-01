@@ -1,0 +1,65 @@
+[Rule]
+
+; 涩涩
+{#黄果短剧#} host-suffix, qnlycc.cn, 规则时延优选
+{#MissAV下载#} host-suffix, surrit.com, 规则时延优选
+{#AV01下载#} host-suffix, iw01.xyz, 规则时延优选
+{#AVDB下载#} host-suffix, helvid.com, 规则时延优选
+{#javdb#} host-suffix, hnhr01.com, 规则时延优选
+{#javdb#} host-suffix, jav.app, 规则时延优选
+{#javdb#} host-suffix, 029xxj.com,规则时延优选
+{#糖心下载#} host-suffix, srslpoh.cn, 规则时延优选
+{#糖心下载#} host-suffix, d22i72z1otaemb.cloudfront.net, 规则时延优选
+{#INSAV下载#} host, 46e9nz.mfpt8g.com, 规则时延优选
+{#INSAV下载#} host, static.worldstatic.com, 规则时延优选
+{#INSAV下载#} host-suffix,ut.lnh7.com,规则时延优选
+; 代理
+{#红果短剧视频流#} host-suffix, qznovelvod.com, 规则时延优选
+{#红果短剧视频流#} host-suffix, manlaxycloud.com, 规则时延优选
+{#红果短剧视频流#} host-suffix, ydycdn.cn, 规则时延优选
+{#红果短剧视频流#} host-suffix, vegslb.com, 规则时延优选
+{#红果短剧视频流#} host-suffix, bdcgslb.com, 规则时延优选
+{#红果短剧视频流#} host-keyword, video-modules, 规则时延优选
+
+{#Google邮箱#} host-suffix, imap.gmail.com, 💻 Ai
+{#Google邮箱#} host-suffix, google.com, 💻 Ai
+{#Google邮箱#} host-suffix, googleapis.com, 💻 Ai
+{#Google邮箱#} host-suffix, gstatic.com, 💻 Ai
+{#Google邮箱#} host-suffix, googleusercontent.com, 💻 Ai
+
+{#GitHub下载#} host-suffix , release-assets.githubusercontent.com, 规则时延优选
+{#QQ音乐下载#} host-suffix, stream.qqmusic.qq.com, 规则时延优选
+{#QQ音乐下载#} host-suffix, aqqmusic.tc.qq.com, 规则时延优选
+{#QQ音乐下载#} host-suffix, amobile.music.tc.qq.com,规则时延优选
+{#App Store下载#} host-suffix, mzstatic.com, 规则时延优选
+{#App Store下载#} host-suffix, itunes.apple.com, 规则时延优选
+
+; 直连
+
+{#ikuuu#} host, ikuuu.org,direct
+{#ikuuu#} host, ikuuu.pw,direct
+{#ikuuu#} host, ikuuu.top, direct
+{#DNSForge#} host, adguardhome.lv10.ren, direct
+{#放行QQ音乐统计直连#}host-suffix,stat.y.qq.com,direct
+{#豆包直连#}host,downloaddispatch.itunes.apple.com,direct
+{#网上国网#}host-suffix,sgcc.com.CN,direct
+{#人机验证#}host-suffix,challenges.cloudflare.com,direct
+{#CF优选直连#}host-suffix , ccwu.cc, direct
+{#CF优选直连#}host-suffix, 090227.xyz, direct
+{#CF优选直连#}host-suffix, ipapi.is, direct
+{#CF优选直连#}host-suffix, hidns.VIP, direct
+{#CF优选直连#}host-suffix, ns.psb.kdns.fr, direct
+{#iCloud开票直连#}host, icloud-efapiao.gzdata.com.cn, direct
+
+
+
+
+; pear2 下载/订阅分发
+host-suffix, pear2.cc,日本时延优选
+
+
+
+
+
+; xx9.com下载
+host,tigerscos.babeshop.xyz,日本时延优选
