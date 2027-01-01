@@ -50,11 +50,7 @@
 {#CF优选直连#}host-suffix, hidns.VIP, direct
 {#CF优选直连#}host-suffix, ns.psb.kdns.fr, direct
 {#iCloud开票直连#}host, icloud-efapiao.gzdata.com.cn, direct
-{#建行生活#} host-suffix, yunbusiness.ccb.com, direct
-{#建行生活#} host-suffix, ccblife.ccb.com, direct
-{#建行生活#} host-suffix, ccb.com, direct
-{#建行生活#} host-suffix, ccb.cn, direct
-{#建行生活#} host-suffix, ccb.com.cn, direct
+{#建行生活#} host, yunbusiness.ccb.com, direct
 
 
 
