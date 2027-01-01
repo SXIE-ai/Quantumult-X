@@ -71,7 +71,7 @@
 const $ = new Env("QQ音乐");
 
 // 签到合集开启「统一通知」时不单独弹通知,结果由签到汇总统一发送
-$.merge = typeof $argument === "object" && !!$argument && $argument.merge === true;
+$.merge = (typeof $argument === "object" && !!$argument && $argument.merge === true) || (typeof $environment === "object" && !!$environment && !!$environment.variables && $environment.variables.merge === "true");
 if ($.merge) $.msg = (...a) => console.log(a.filter((x) => typeof x === "string" && x).join("\n"));
 
 const SCRIPT_VERSION = "2026-10-28.r3"; // 改一次 +1,确认拉到最新版
