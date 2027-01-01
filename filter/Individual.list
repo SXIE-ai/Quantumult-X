@@ -63,3 +63,6 @@ host-suffix, pear2.cc,日本时延优选
 
 ; xx9.com下载
 host,tigerscos.babeshop.xyz,日本时延优选
+
+; 农业银行
+{#农业银行#} host, msmp.abchina.com.cn, reject
