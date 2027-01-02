@@ -1,0 +1,8 @@
+#!name=联通 Cookie 抓取合集
+#!desc=抢兑(act.10010.com) + 签到(activity.10010.com) + 小组件/余量(m.client.10010.com) 三合一，各脚本独立存储
+
+hostname = act.10010.com, activity.10010.com, m.client.10010.com, mxx.client.10010.com
+
+^https://act\.10010\.com/(?!.*\.(?:js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|map)(?:\?|$)) url script-request-body https://cdn.jsdelivr.net/gh/SXIE-ai/Quantumult-X@main/Tool/unicom/unicom-capture.js
+^https?:\/\/activity\.10010\.com\/ url script-request-header https://gist.githubusercontent.com/Todd-Zhangt/3a1e51b2bd11445617c3a1dd2241a529/raw/unicom_signin.js
+^https?:\/\/m(?:xx)?\.client\.10010\.com\/(?:.*\/)?smartwisdomCommon(?:New)?(?:\?.*)?$ url script-request-header https://raw.githubusercontent.com/dompling/Script/master/10010/index.js
