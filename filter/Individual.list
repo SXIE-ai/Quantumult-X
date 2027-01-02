@@ -50,6 +50,9 @@
 {#CF优选直连#}host-suffix, hidns.VIP, direct
 {#CF优选直连#}host-suffix, ns.psb.kdns.fr, direct
 {#iCloud开票直连#}host, icloud-efapiao.gzdata.com.cn, direct
+{#微软邮箱直连#}host-suffix, outlook.office365.com, direct
+{#微软邮箱直连#}host-suffix, outlook.com, direct
+{#微软邮箱直连#}host-suffix, office365.com, direct
 {#建行生活#} host, yunbusiness.ccb.com, direct
 
 
